@@ -114,7 +114,7 @@ namespace BizHawk.Client.EmuHawk
 			var ret = new TreeNode
 			{
 				Text = ci.CoreName + (ci.Released ? "" : " (UNRELEASED)"),
-				ForeColor = ci.Released ? Color.Black : Color.DarkGray,
+				ForeColor = ci.Released ? SystemColors.WindowText : SystemColors.GrayText,
 			};
 
 			foreach (var service in ci.Services.Values)
@@ -123,7 +123,7 @@ namespace BizHawk.Client.EmuHawk
 				var serviceNode = new TreeNode
 				{
 					Text = service.TypeName,
-					ForeColor = service.Complete ? Color.Black : Color.Red,
+					ForeColor = service.Complete ? SystemColors.WindowText : Color.Red,
 					ImageKey = img,
 					SelectedImageKey = img,
 					StateImageKey = img,
@@ -135,7 +135,7 @@ namespace BizHawk.Client.EmuHawk
 					serviceNode.Nodes.Add(new TreeNode
 					{
 						Text = function.TypeName,
-						ForeColor = function.Complete ? Color.Black : Color.Red,
+						ForeColor = function.Complete ? SystemColors.WindowText : Color.Red,
 						ImageKey = img,
 						SelectedImageKey = img,
 						StateImageKey = img,
@@ -213,7 +213,7 @@ namespace BizHawk.Client.EmuHawk
 					var coreNode = new TreeNode
 					{
 						Text = core.Name + (core.CoreAttr.Released ? "" : " (UNRELEASED)"),
-						ForeColor = core.CoreAttr.Released ? Color.Black : Color.DarkGray,
+						ForeColor = core.CoreAttr.Released ? SystemColors.WindowText : SystemColors.GrayText,
 						ImageKey = img,
 						SelectedImageKey = img,
 						StateImageKey = img,

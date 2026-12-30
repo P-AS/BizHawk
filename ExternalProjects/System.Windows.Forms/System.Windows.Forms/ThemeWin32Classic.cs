@@ -48,9 +48,9 @@ namespace System.Windows.Forms
 			}
 		}
 
-		/* Hardcoded colour values not exposed in the API constants in all configurations */
-		protected static readonly Color arrow_color = Color.Black;
-		protected static readonly Color pen_ticks_color = Color.Black;
+		/* Dynamic theme-aware colors for arrows and trackbar ticks */
+		protected Color arrow_color { get { return ColorControlText; } }
+		protected Color pen_ticks_color { get { return ColorControlText; } }
 		protected static StringFormat string_format_menu_text;
 		protected static StringFormat string_format_menu_shortcut;
 		protected static StringFormat string_format_menu_menubar_text;
@@ -4745,18 +4745,18 @@ namespace System.Windows.Forms
 				Brush VerticalBrush;
 				/* Background, upper track */
 				if (bar.thumb_moving == ScrollBar.ThumbMoving.Backwards)
-					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (255, 63, 63, 63), Color.Black);
+					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorControlDark, ColorControlDarkDark);
 				else
-					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorScrollBar, Color.White);
+					VerticalBrush = ResPool.GetSolidBrush (ColorScrollBar);
 				Rectangle UpperTrack = new Rectangle (0, 0, bar.ClientRectangle.Width, bar.ThumbPos.Bottom);
 				if (clip.IntersectsWith (UpperTrack))
 					dc.FillRectangle (VerticalBrush, UpperTrack);
 
 				/* Background, lower track */
 				if (bar.thumb_moving == ScrollBar.ThumbMoving.Forward)
-					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (255, 63, 63, 63), Color.Black);
+					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorControlDark, ColorControlDarkDark);
 				else
-					VerticalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorScrollBar, Color.White);
+					VerticalBrush = ResPool.GetSolidBrush (ColorScrollBar);
 				Rectangle LowerTrack = new Rectangle (0, bar.ThumbPos.Bottom, bar.ClientRectangle.Width, bar.ClientRectangle.Height - bar.ThumbPos.Bottom);
 				if (clip.IntersectsWith (LowerTrack))
 					dc.FillRectangle (VerticalBrush, LowerTrack);
@@ -4779,18 +4779,18 @@ namespace System.Windows.Forms
 				Brush HorizontalBrush;
 				//Background, left track
 				if (bar.thumb_moving == ScrollBar.ThumbMoving.Backwards)
-					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (255, 63, 63, 63), Color.Black);
+					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorControlDark, ColorControlDarkDark);
 				else
-					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorScrollBar, Color.White);
+					HorizontalBrush = ResPool.GetSolidBrush (ColorScrollBar);
 				Rectangle LeftTrack = new Rectangle (0, 0, bar.ThumbPos.Right, bar.ClientRectangle.Height);
 				if (clip.IntersectsWith (LeftTrack))
 					dc.FillRectangle (HorizontalBrush, LeftTrack);
 
 				//Background, right track
 				if (bar.thumb_moving == ScrollBar.ThumbMoving.Forward)
-					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (255, 63, 63, 63), Color.Black);
+					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorControlDark, ColorControlDarkDark);
 				else
-					HorizontalBrush = ResPool.GetHatchBrush (HatchStyle.Percent50, ColorScrollBar, Color.White);
+					HorizontalBrush = ResPool.GetSolidBrush (ColorScrollBar);
 				Rectangle RightTrack = new Rectangle (bar.ThumbPos.Right, 0, bar.ClientRectangle.Width - bar.ThumbPos.Right, bar.ClientRectangle.Height);
 				if (clip.IntersectsWith (RightTrack))
 					dc.FillRectangle (HorizontalBrush, RightTrack);
@@ -6699,7 +6699,7 @@ namespace System.Windows.Forms
 
 		private void CPDrawCheckBoxInternal (Graphics dc, Rectangle rectangle, ButtonState state, bool mixed)
 		{
-			Pen check_pen = (mixed) ? Pens.Gray : Pens.Black;
+			Pen check_pen = (mixed) ? SystemPens.GrayText : SystemPens.WindowText;
 			
 			Rectangle cb_rect = new Rectangle (rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
 			
@@ -6719,7 +6719,7 @@ namespace System.Windows.Forms
 				if ((state & ButtonState.Inactive) == ButtonState.Inactive)
 					dc.FillRectangle (SystemBrushes.ControlLight, cb_rect.X, cb_rect.Y, cb_rect.Width - 1, cb_rect.Height - 1);
 				else
-					dc.FillRectangle (Brushes.White, cb_rect.X, cb_rect.Y, cb_rect.Width - 1, cb_rect.Height - 1);
+					dc.FillRectangle (SystemBrushes.Window, cb_rect.X, cb_rect.Y, cb_rect.Width - 1, cb_rect.Height - 1);
 				dc.DrawRectangle (SystemPens.ControlDark, cb_rect.X, cb_rect.Y, cb_rect.Width - 1, cb_rect.Height - 1);
 			} else {
 				cb_rect.Width -= 1;
@@ -6733,12 +6733,9 @@ namespace System.Windows.Forms
 				Rectangle rect = new Rectangle (x_pos, y_pos, check_box_visible_size, check_box_visible_size);
 				
 				if (((state & ButtonState.Pushed) == ButtonState.Pushed) || ((state & ButtonState.Inactive) == ButtonState.Inactive)) {
-					dc.FillRectangle (ResPool.GetHatchBrush (HatchStyle.Percent50,
-										 Color.FromArgb (Clamp (ColorControl.R + 3, 0, 255),
-												 ColorControl.G, ColorControl.B),
-										 ColorControl), rect.X + 2, rect.Y + 2, rect.Width - 3, rect.Height - 3);
+					dc.FillRectangle (SystemBrushes.ControlLight, rect.X + 2, rect.Y + 2, rect.Width - 3, rect.Height - 3);
 				} else
-					dc.FillRectangle (SystemBrushes.ControlLightLight, rect.X + 2, rect.Y + 2, rect.Width - 3, rect.Height - 3);
+					dc.FillRectangle (SystemBrushes.Window, rect.X + 2, rect.Y + 2, rect.Width - 3, rect.Height - 3);
 				
 				Pen pen = SystemPens.ControlDark;
 				dc.DrawLine (pen, rect.X, rect.Y, rect.X, rect.Bottom - 1);
@@ -7134,12 +7131,12 @@ namespace System.Windows.Forms
 		{
 			CPColor cpcolor = ResPool.GetCPColor (ColorControl);
 			
-			Color dot_color = Color.Black;
+			Color dot_color = ColorWindowText;
 			
-			Color top_left_outer = Color.Black;
-			Color top_left_inner = Color.Black;
-			Color bottom_right_outer = Color.Black;
-			Color bottom_right_inner = Color.Black;
+			Color top_left_outer = ColorControlDark;
+			Color top_left_inner = ColorControlDarkDark;
+			Color bottom_right_outer = ColorControlLightLight;
+			Color bottom_right_inner = ColorControlLight;
 			
 			int ellipse_diameter = (rectangle.Width > rectangle.Height) ? (int)(rectangle.Height  * 0.9f) : (int)(rectangle.Width * 0.9f);
 			int radius = ellipse_diameter / 2;
@@ -7149,20 +7146,19 @@ namespace System.Windows.Forms
 			Brush brush = null;
 			
 			if ((state & ButtonState.All) == ButtonState.All) {
-				brush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (Clamp (ColorControl.R + 3, 0, 255),
-												     ColorControl.G, ColorControl.B), ColorControl);
-				dot_color = cpcolor.Dark;
+				brush = SystemBrushes.ControlLight;
+				dot_color = ColorGrayText;
 			} else
 			if ((state & ButtonState.Flat) == ButtonState.Flat) {
 				if (((state & ButtonState.Inactive) == ButtonState.Inactive) || ((state & ButtonState.Pushed) == ButtonState.Pushed))
-					brush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (Clamp (ColorControl.R + 3, 0, 255), ColorControl.G, ColorControl.B), ColorControl);
+					brush = SystemBrushes.ControlLight;
 				else
-					brush = SystemBrushes.ControlLightLight;
+					brush = SystemBrushes.Window;
 			} else {
 				if (((state & ButtonState.Inactive) == ButtonState.Inactive) || ((state & ButtonState.Pushed) == ButtonState.Pushed))
-					brush = ResPool.GetHatchBrush (HatchStyle.Percent50, Color.FromArgb (Clamp (ColorControl.R + 3, 0, 255), ColorControl.G, ColorControl.B), ColorControl);
+					brush = SystemBrushes.ControlLight;
 				else
-					brush = SystemBrushes.ControlLightLight;
+					brush = SystemBrushes.Window;
 				
 				top_left_outer = cpcolor.Dark;
 				top_left_inner = cpcolor.DarkDark;
@@ -7170,7 +7166,7 @@ namespace System.Windows.Forms
 				bottom_right_inner = Color.Transparent;
 				
 				if ((state & ButtonState.Inactive) == ButtonState.Inactive)
-					dot_color = cpcolor.Dark;
+					dot_color = ColorGrayText;
 			}
 			
 			dc.FillEllipse (brush, rb_rect.X + 1, rb_rect.Y + 1, ellipse_diameter - 1, ellipse_diameter - 1);

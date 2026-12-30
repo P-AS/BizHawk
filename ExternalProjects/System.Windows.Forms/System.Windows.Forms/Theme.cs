@@ -66,6 +66,16 @@ namespace System.Windows.Forms
 		private Hashtable cpcolors = new Hashtable ();
 		
 		public SystemResPool () {}
+
+		public void Clear ()
+		{
+			lock (pens) pens.Clear ();
+			lock (dashpens) dashpens.Clear ();
+			lock (sizedpens) sizedpens.Clear ();
+			lock (solidbrushes) solidbrushes.Clear ();
+			lock (hatchbrushes) hatchbrushes.Clear ();
+			lock (cpcolors) cpcolors.Clear ();
+		}
 		
 		public Pen GetPen (Color color)
 		{
@@ -197,7 +207,7 @@ namespace System.Windows.Forms
 		{
 		}
 
-		private void SetSystemColors (KnownColor kc, Color value)
+		internal void SetSystemColors (KnownColor kc, Color value)
 		{
 			if (knownColorTable == null) {
 				Type knownColorTableClass = Type.GetType ("System.Drawing.KnownColorTable, " + Consts.AssemblySystem_Drawing);

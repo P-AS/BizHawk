@@ -92,7 +92,7 @@ namespace BizHawk.Client.EmuHawk
 			{
 				if (_disassemblyLines[index].Address == _currentDisassemblerAddress)
 				{
-					color = Color.LightCyan;
+					color = IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan;
 				}
 			}
 		}

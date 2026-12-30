@@ -280,7 +280,7 @@ namespace BizHawk.Client.EmuHawk
 				}
 				else if (MainForm.CheatList[index].Enabled)
 				{
-					color = Color.LightCyan;
+					color = IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan;
 				}
 			}
 		}

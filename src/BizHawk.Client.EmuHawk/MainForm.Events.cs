@@ -668,6 +668,18 @@ namespace BizHawk.Client.EmuHawk
 			RewindOptionsMenuItem.Enabled = Emulator.HasSavestates();
 		}
 
+		private void ThemeSubMenu_DropDownOpened(object sender, EventArgs e)
+		{
+			LightThemeMenuItem.Checked = !Config.DarkMode;
+			DarkThemeMenuItem.Checked = Config.DarkMode;
+		}
+
+		private void LightThemeMenuItem_Click(object sender, EventArgs e)
+			=> SetUITheme(dark: false);
+
+		private void DarkThemeMenuItem_Click(object sender, EventArgs e)
+			=> SetUITheme(dark: true);
+
 		private void FrameSkipMenuItem_DropDownOpened(object sender, EventArgs e)
 		{
 			MinimizeSkippingMenuItem.Checked = Config.AutoMinimizeSkipping;

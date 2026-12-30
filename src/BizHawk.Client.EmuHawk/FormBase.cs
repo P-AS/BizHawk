@@ -24,20 +24,14 @@ namespace BizHawk.Client.EmuHawk
 			return result;
 		}
 
+		public static bool IsDarkTheme => SystemColors.Window.GetBrightness() < 0.5f;
+
 		/// <summary>
-		/// Under Mono, <see cref="SystemColors.Control">SystemColors.Control</see> returns an ugly beige.<br/>
-		/// This method recursively replaces the <see cref="Control.BackColor"/> of the given <paramref name="control"/> (can be a <see cref="Form"/>) with <see cref="Color.WhiteSmoke"/>
-		/// iff they have the default of <see cref="SystemColors.Control">SystemColors.Control</see>.<br/>
-		/// (Also adds a custom <see cref="ToolStrip.Renderer"/> to <see cref="ToolStrip">ToolStrips</see> to change their colors.)
+		/// Previously replaced <see cref="SystemColors.Control"/> with <see cref="Color.WhiteSmoke"/> under Mono's old beige theme.
+		/// Now a no-op because the native Wayland/Unix WinForms driver uses built-in Wine Light and Dark themes directly.
 		/// </summary>
 		public static void FixBackColorOnControls(Control control)
 		{
-			if (control.BackColor == SystemColors.Control) control.BackColor = Color.WhiteSmoke;
-			foreach (Control c1 in control.Controls)
-			{
-				if (c1 is ToolStrip ts) ts.Renderer = GlobalToolStripRenderer;
-				else FixBackColorOnControls(c1);
-			}
 		}
 
 		public static readonly ToolStripSystemRenderer GlobalToolStripRenderer = new();
@@ -109,7 +103,6 @@ namespace BizHawk.Client.EmuHawk
 				Close();
 				return;
 			}
-			if (OSTailoredCode.IsUnixHost) FixBackColorOnControls(this);
 			UpdateWindowTitle();
 
 			if (MainMenuStrip != null)

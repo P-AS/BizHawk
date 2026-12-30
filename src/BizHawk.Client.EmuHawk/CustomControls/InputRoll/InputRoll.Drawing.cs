@@ -214,7 +214,8 @@ namespace BizHawk.Client.EmuHawk
 
 		private void DrawColumnText(List<RollColumn> visibleColumns)
 		{
-			_renderer.PrepDrawString(Font, _foreColor);
+			var headerFore = SystemColors.ControlText;
+			_renderer.PrepDrawString(Font, headerFore);
 
 			for (int j = 0; j < visibleColumns.Count; j++)
 			{
@@ -241,13 +242,35 @@ namespace BizHawk.Client.EmuHawk
 				{
 					_renderer.PrepDrawString(Font, SystemColors.HighlightText);
 					DrawString(column.Text, new Rectangle(x, y, w, h));
-					_renderer.PrepDrawString(Font, _foreColor);
+					_renderer.PrepDrawString(Font, headerFore);
 				}
 				else
 				{
 					DrawString(column.Text, new Rectangle(x, y, w, h));
 				}
 			}
+		}
+
+		private Color ResolveDefaultCellForeColor(int rowIndex, RollColumn column, bool isSelected)
+		{
+			var bg = _backColor;
+			QueryRowBkColor?.Invoke(this, rowIndex, ref bg);
+			QueryItemBkColor?.Invoke(this, rowIndex, column, ref bg);
+			if (isSelected)
+			{
+				const float alpha = 0.33f;
+				bg = Color.FromArgb(
+					bg.R - (int)((bg.R - SystemColors.Highlight.R) * alpha),
+					bg.G - (int)((bg.G - SystemColors.Highlight.G) * alpha),
+					bg.B - (int)((bg.B - SystemColors.Highlight.B) * alpha));
+			}
+
+			var fore = isSelected ? SystemColors.HighlightText : _foreColor;
+			bool bgLight = bg.GetBrightness() > 0.55f;
+			bool foreLight = fore.GetBrightness() > 0.55f;
+			if (bgLight && foreLight) return Color.Black;
+			if (!bgLight && !foreLight) return Color.White;
+			return fore;
 		}
 
 		private void DrawData(List<RollColumn> visibleColumns, int firstVisibleRow, int lastVisibleRow, CellList selectedCells)
@@ -303,17 +326,14 @@ namespace BizHawk.Client.EmuHawk
 						Font font = Font;
 						currentCell.Column = col;
 						currentCell.RowIndex = f + startRow;
-						if (foreColor == null && selectedCells.Contains(currentCell))
-						{
-							foreColor = SystemColors.HighlightText;
-						}
+						bool isSelected = selectedCells.Contains(currentCell);
 						if (string.IsNullOrEmpty(text) && mouseCell == currentCell)
 						{
 							font = new Font(Font, FontStyle.Regular);
 							foreColor = SystemColors.GrayText;
 							text = col.Text;
 						}
-						_renderer.PrepDrawString(font, foreColor ?? _foreColor, rotate: col.Rotatable);
+						_renderer.PrepDrawString(font, foreColor ?? ResolveDefaultCellForeColor(f + startRow, col, isSelected), rotate: col.Rotatable);
 
 						int textWidth = (int)_renderer.MeasureString(text, font).Width;
 						if (col.Rotatable)
@@ -364,10 +384,7 @@ namespace BizHawk.Client.EmuHawk
 						Font font = Font;
 						currentCell.Column = column;
 						currentCell.RowIndex = f + startRow;
-						if (foreColor == null && selectedCells.Contains(currentCell))
-						{
-							foreColor = SystemColors.HighlightText;
-						}
+						bool isSelected = selectedCells.Contains(currentCell);
 						if (string.IsNullOrEmpty(text) && mouseCell == currentCell)
 						{
 							font = new Font(Font, FontStyle.Regular);
@@ -375,7 +392,7 @@ namespace BizHawk.Client.EmuHawk
 							text = column.Text;
 						}
 
-						_renderer.PrepDrawString(font, foreColor ?? _foreColor);
+						_renderer.PrepDrawString(font, foreColor ?? ResolveDefaultCellForeColor(f + startRow, column, isSelected));
 						DrawString(text, new Rectangle(point.X + strOffsetX, point.Y + strOffsetY, column.ScaledWidth, ColumnHeight));
 					}
 				}
@@ -385,7 +402,7 @@ namespace BizHawk.Client.EmuHawk
 		private void DrawColumnBg(List<RollColumn> visibleColumns, Rectangle rect)
 		{
 			_renderer.SetBrush(SystemColors.ControlLight);
-			_renderer.SetSolidPen(Color.Black);
+			_renderer.SetSolidPen(SystemColors.ControlDark);
 
 			if (HorizontalOrientation)
 			{

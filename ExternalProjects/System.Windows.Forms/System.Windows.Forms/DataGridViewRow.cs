@@ -575,7 +575,7 @@ namespace System.Windows.Forms
 				DataGridViewCell cell = Cells[col.Index];
 				
 				if ((paintParts & DataGridViewPaintParts.Background) == DataGridViewPaintParts.Background)
-					graphics.FillRectangle (Brushes.White, bounds);
+					graphics.FillRectangle (SystemBrushes.Window, bounds);
 				
 				DataGridViewCellStyle style;
 
@@ -610,7 +610,7 @@ namespace System.Windows.Forms
 		protected internal virtual void PaintHeader (Graphics graphics, Rectangle clipBounds, Rectangle rowBounds, int rowIndex, DataGridViewElementStates rowState, bool isFirstDisplayedRow, bool isLastVisibleRow, DataGridViewPaintParts paintParts)
 		{
 			rowBounds.Width = DataGridView.RowHeadersWidth;
-			graphics.FillRectangle (Brushes.White, rowBounds);
+			graphics.FillRectangle (SystemBrushes.Control, rowBounds);
 	
 			HeaderCell.PaintWork (graphics, clipBounds, rowBounds, rowIndex, rowState, HeaderCell.InheritedStyle, DataGridView.AdvancedRowHeadersBorderStyle, paintParts);
 		}

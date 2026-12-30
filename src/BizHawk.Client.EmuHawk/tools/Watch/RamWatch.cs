@@ -671,11 +671,11 @@ namespace BizHawk.Client.EmuHawk
 			}
 			else if (!_watches[index].IsValid)
 			{
-				color = Color.PeachPuff;
+				color = IsDarkTheme ? Color.FromArgb(95, 62, 36) : Color.PeachPuff;
 			}
 			else if (MainForm.CheatList.IsActive(_watches[index].Domain, _watches[index].Address))
 			{
-				color = Color.LightCyan;
+				color = IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan;
 			}
 		}
 

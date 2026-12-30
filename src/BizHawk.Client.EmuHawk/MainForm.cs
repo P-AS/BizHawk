@@ -477,6 +477,8 @@ namespace BizHawk.Client.EmuHawk
 			GL = gl;
 			_updateGlobalSound = updateGlobalSound;
 
+			ApplyUITheme(Config.DarkMode);
+
 			InputManager = new InputManager
 			{
 				GetMainFormMouseInfo = () =>
@@ -2810,9 +2812,24 @@ namespace BizHawk.Client.EmuHawk
 			}
 		}
 
+		private static void ApplyUITheme(bool dark)
+		{
+			var themeEngine = typeof(Form).Assembly.GetType("System.Windows.Forms.ThemeEngine");
+			var setScheme = themeEngine?.GetMethod("SetColorScheme", BindingFlags.Public | BindingFlags.Static);
+			setScheme?.Invoke(null, new object[] { dark });
+		}
+
+		private void SetUITheme(bool dark)
+		{
+			Config.DarkMode = dark;
+			ApplyUITheme(dark);
+			AddOnScreenMessage(dark ? "Switched to Dark theme" : "Switched to Light theme");
+		}
+
 		private void LoadConfigFile(string iniPath)
 		{
 			LoadGlobalConfigFromFile(iniPath);
+			ApplyUITheme(Config.DarkMode);
 			InitControls(); // rebind hotkeys
 			InputManager.SyncControls(Emulator, MovieSession, Config);
 			Tools.Restart(Config, Emulator, Game);

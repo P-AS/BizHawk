@@ -126,7 +126,7 @@ namespace System.Windows.Forms.Theming.Default
 			}
 			
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDark);
 		}
@@ -170,7 +170,7 @@ namespace System.Windows.Forms.Theming.Default
 			}
 
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDarkDark);
 		}
@@ -201,7 +201,7 @@ namespace System.Windows.Forms.Theming.Default
 			bounds.Offset (-1, 0);
 			
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDarkDark);
 		}
@@ -222,7 +222,7 @@ namespace System.Windows.Forms.Theming.Default
 			bounds.Offset (-1, 0);
 
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDarkDark);
 		}
@@ -270,7 +270,7 @@ namespace System.Windows.Forms.Theming.Default
 			bounds.Offset (-1, 0);
 			
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDarkDark);
 		}
@@ -292,7 +292,7 @@ namespace System.Windows.Forms.Theming.Default
 			bounds.Offset (-1, 0);
 
 			if (state == CheckState.Checked)
-				DrawCheck (g, bounds, Color.Black);
+				DrawCheck (g, bounds, SystemColors.WindowText);
 			else if (state == CheckState.Indeterminate)
 				DrawCheck (g, bounds, SystemColors.ControlDarkDark);
 		}

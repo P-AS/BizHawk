@@ -23,6 +23,32 @@ namespace BizHawk.Client.EmuHawk
 			marker_FrameCol: Color.FromArgb(0xF7, 0xFF, 0xC9),
 			analogEdit_Col: Color.FromArgb(0x90, 0x90, 0x70)); // SuuperW: When editing an analog value, it will be a gray color.
 
+		public static readonly TAStudioPalette Dark = new(
+			currentFrame_InputLog: Color.FromArgb(0x1F, 0x45, 0x60),
+			greenZone_FrameCol: Color.FromArgb(0x20, 0x3C, 0x26),
+			greenZone_InputLog: Color.FromArgb(0x1B, 0x34, 0x21),
+			greenZone_InputLog_Stated: Color.FromArgb(0x16, 0x2C, 0x1B),
+			greenZone_InputLog_Invalidated: Color.FromArgb(0x27, 0x43, 0x2D),
+			lagZone_FrameCol: Color.FromArgb(0x45, 0x22, 0x25),
+			lagZone_InputLog: Color.FromArgb(0x3B, 0x1E, 0x20),
+			lagZone_InputLog_Stated: Color.FromArgb(0x32, 0x18, 0x1A),
+			lagZone_InputLog_Invalidated: Color.FromArgb(0x4B, 0x28, 0x2B),
+			marker_FrameCol: Color.FromArgb(0x44, 0x42, 0x1E),
+			analogEdit_Col: Color.FromArgb(0x52, 0x52, 0x3E));
+
+		public bool IsDefault =>
+			CurrentFrame_InputLog.ToArgb() == Default.CurrentFrame_InputLog.ToArgb()
+			&& GreenZone_FrameCol.ToArgb() == Default.GreenZone_FrameCol.ToArgb()
+			&& GreenZone_InputLog.ToArgb() == Default.GreenZone_InputLog.ToArgb()
+			&& GreenZone_InputLog_Stated.ToArgb() == Default.GreenZone_InputLog_Stated.ToArgb()
+			&& GreenZone_InputLog_Invalidated.ToArgb() == Default.GreenZone_InputLog_Invalidated.ToArgb()
+			&& LagZone_FrameCol.ToArgb() == Default.LagZone_FrameCol.ToArgb()
+			&& LagZone_InputLog.ToArgb() == Default.LagZone_InputLog.ToArgb()
+			&& LagZone_InputLog_Stated.ToArgb() == Default.LagZone_InputLog_Stated.ToArgb()
+			&& LagZone_InputLog_Invalidated.ToArgb() == Default.LagZone_InputLog_Invalidated.ToArgb()
+			&& Marker_FrameCol.ToArgb() == Default.Marker_FrameCol.ToArgb()
+			&& AnalogEdit_Col.ToArgb() == Default.AnalogEdit_Col.ToArgb();
+
 //		public readonly Color CurrentFrame_FrameCol;
 
 		public readonly Color CurrentFrame_InputLog;

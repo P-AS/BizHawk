@@ -399,28 +399,28 @@ namespace BizHawk.Client.EmuHawk
 					case HeaderKeys.Sha1:
 						if (_game.Hash != v)
 						{
-							item.BackColor = Color.Pink;
+							item.BackColor = FormBase.IsDarkTheme ? Color.FromArgb(92, 42, 50) : Color.Pink;
 							item.ToolTipText = $"Expected: {v}\nActual: {_game.Hash}";
 						}
 						break;
 					case HeaderKeys.EmulatorVersion:
 						if (VersionInfo.GetEmuVersion() != v)
 						{
-							item.BackColor = Color.Yellow;
+							item.BackColor = FormBase.IsDarkTheme ? Color.FromArgb(90, 82, 32) : Color.Yellow;
 							item.ToolTipText = $"Expected: {v}\nActual: {VersionInfo.GetEmuVersion()}";
 						}
 						break;
 					case HeaderKeys.Platform:
 						if (_emulator.SystemId != v)
 						{
-							item.BackColor = Color.Pink;
+							item.BackColor = FormBase.IsDarkTheme ? Color.FromArgb(92, 42, 50) : Color.Pink;
 							item.ToolTipText = $"Expected: {v}\n Actual: {_emulator.SystemId}";
 						}
 						break;
 					case HeaderKeys.VsyncAttoseconds:
 						if (_emulator is MAME mame && mame.VsyncAttoseconds != long.Parse(v))
 						{
-							item.BackColor = Color.Pink;
+							item.BackColor = FormBase.IsDarkTheme ? Color.FromArgb(92, 42, 50) : Color.Pink;
 							item.ToolTipText = $"Expected: {v}\n Actual: {mame.VsyncAttoseconds}";
 						}
 						break;
@@ -431,7 +431,7 @@ namespace BizHawk.Client.EmuHawk
 							var actualHash = _canProvideFirmware(new(split[0], split[1]), v);
 							if (actualHash != v)
 							{
-								item.BackColor = Color.Yellow;
+								item.BackColor = FormBase.IsDarkTheme ? Color.FromArgb(90, 82, 32) : Color.Yellow;
 								item.ToolTipText = $"Expected: {v}\nActual: {actualHash}";
 							}
 						}

@@ -570,8 +570,8 @@ namespace System.Windows.Forms
 		
 		private void DrawGripBox (Graphics g, int x, int y)
 		{
-			g.DrawRectangle (Pens.White, x + 1, y + 1, 1, 1);
-			g.DrawRectangle (ThemeEngine.Current.ResPool.GetPen (Color.FromArgb (172, 168, 153)), x, y, 1, 1);
+			g.DrawRectangle (SystemPens.ControlLightLight, x + 1, y + 1, 1, 1);
+			g.DrawRectangle (SystemPens.ControlDark, x, y, 1, 1);
 		}
 		#endregion
 	}

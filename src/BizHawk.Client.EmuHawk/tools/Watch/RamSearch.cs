@@ -190,24 +190,26 @@ namespace BizHawk.Client.EmuHawk
 		{
 			if ((_searches.Count > 0) && (index < _searches.Count))
 			{
-				var nextColor = Color.White;
+				var nextColor = SystemColors.Window;
 				var search = _searches[index];
 				var isCheat = MainForm.CheatList.IsActive(_settings.Domain, search.Address);
 				var isWeeded = Settings.PreviewMode && !_forcePreviewClear && _searches.Preview(index);
 
 				if (!search.IsValid)
 				{
-					nextColor = Color.PeachPuff;
+					nextColor = IsDarkTheme ? Color.FromArgb(95, 62, 36) : Color.PeachPuff;
 				}
 				else if (isCheat)
 				{
-					nextColor = isWeeded ? Color.Lavender : Color.LightCyan;
+					nextColor = isWeeded
+						? (IsDarkTheme ? Color.FromArgb(62, 54, 92) : Color.Lavender)
+						: (IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan);
 				}
 				else
 				{
 					if (isWeeded)
 					{
-						nextColor = Color.Pink;
+						nextColor = IsDarkTheme ? Color.FromArgb(92, 42, 50) : Color.Pink;
 					}
 				}
 

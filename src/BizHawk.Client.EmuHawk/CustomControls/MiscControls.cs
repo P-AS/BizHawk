@@ -56,7 +56,7 @@ namespace BizHawk.Client.EmuHawk
 			{
 				glyphLoc.Y--;
 				glyphLoc.X++;
-				ControlPaint.DrawMenuGlyph(pevent.Graphics, glyphLoc, MenuGlyph.Checkmark, Color.Black, Color.Transparent);
+				ControlPaint.DrawMenuGlyph(pevent.Graphics, glyphLoc, MenuGlyph.Checkmark, SystemColors.ControlText, Color.Transparent);
 			}
 
 			// draw a border on top of it all

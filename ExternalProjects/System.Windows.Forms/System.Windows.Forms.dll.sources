@@ -865,7 +865,6 @@ System.Windows.Forms.VisualStyles/FontProperty.cs
 System.Windows.Forms.VisualStyles/GlyphFontSizingType.cs
 System.Windows.Forms.VisualStyles/GlyphType.cs
 System.Windows.Forms.VisualStyles/GroupBoxState.cs
-System.Windows.Forms.VisualStyles/GtkPlus.cs
 System.Windows.Forms.VisualStyles/HitTestCode.cs
 System.Windows.Forms.VisualStyles/HitTestOptions.cs
 System.Windows.Forms.VisualStyles/HorizontalAlign.cs
@@ -900,7 +899,6 @@ System.Windows.Forms.VisualStyles/VisualStyleElement.cs
 System.Windows.Forms.VisualStyles/VisualStyleInformation.cs
 System.Windows.Forms.VisualStyles/VisualStyleRenderer.cs
 System.Windows.Forms.VisualStyles/VisualStylesEngine.cs
-System.Windows.Forms.VisualStyles/VisualStylesGtkPlus.cs
 System.Windows.Forms.VisualStyles/VisualStylesNative.cs
 System.Windows.Forms.VisualStyles/VisualStyleState.cs
 System.Windows.Forms.WebBrowserDialogs/AlertCheck.cs

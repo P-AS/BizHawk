@@ -148,7 +148,7 @@ namespace BizHawk.Client.EmuHawk
 
 		private WatchSize WatchSize => (WatchSize)DataSize;
 
-		private readonly Pen _blackPen = Pens.Black;
+		private Pen _blackPen => SystemPens.ControlText;
 
 		private SolidBrush _freezeBrush;
 		private SolidBrush _freezeHighlightBrush;

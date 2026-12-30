@@ -622,6 +622,29 @@ namespace System.Windows.Forms
 				Application.KeyboardCapture.Dismiss (ToolStripDropDownCloseReason.AppFocusChange);
 		}
 		
+		internal static void RefreshTheme ()
+		{
+			ToolStripProfessionalRenderer prof = renderer as ToolStripProfessionalRenderer;
+			if (prof != null && prof.ColorTable != null) {
+				prof.ColorTable.RefreshColors ();
+			}
+			OnRendererChanged (EventArgs.Empty);
+			lock (toolstrips) {
+				foreach (WeakReference wr in toolstrips) {
+					ToolStrip ts = wr.Target as ToolStrip;
+					if (ts != null && !ts.IsDisposed) {
+						ToolStripProfessionalRenderer tsProf = ts.Renderer as ToolStripProfessionalRenderer;
+						if (tsProf != null && tsProf.ColorTable != null && tsProf != prof) {
+							tsProf.ColorTable.RefreshColors ();
+						}
+						if (ts.IsHandleCreated) {
+							ts.Invalidate (true);
+						}
+					}
+				}
+			}
+		}
+
 		private static void OnRendererChanged (EventArgs e)
 		{
 			if (RendererChanged != null) RendererChanged (null, e);

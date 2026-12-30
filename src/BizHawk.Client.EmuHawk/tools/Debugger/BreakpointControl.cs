@@ -49,8 +49,8 @@ namespace BizHawk.Client.EmuHawk
 			e.Item.SubItems.Add(entry.Name);
 
 			e.Item.BackColor = entry.ReadOnly ? SystemColors.Control
-				: entry.Active ? Color.LightCyan
-				: Color.White;
+				: entry.Active ? (FormBase.IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan)
+				: SystemColors.Window;
 		}
 
 		private uint? BreakpointCallback(uint addr, uint value, uint flags)

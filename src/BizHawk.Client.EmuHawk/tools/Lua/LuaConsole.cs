@@ -458,8 +458,8 @@ namespace BizHawk.Client.EmuHawk
 		{
 			var lf = _openedFiles[index];
 			if (lf.IsSeparator) color = BackColor;
-			else if (lf.Paused) color = Color.LightPink;
-			else if (lf.Enabled) color = Color.LightCyan;
+			else if (lf.Paused) color = IsDarkTheme ? Color.FromArgb(92, 42, 50) : Color.LightPink;
+			else if (lf.Enabled) color = IsDarkTheme ? Color.FromArgb(32, 74, 88) : Color.LightCyan;
 		}
 
 		private void LuaListView_QueryItemText(InputRoll sender, int index, RollColumn column, out string text, ref int offsetX, ref int offsetY)

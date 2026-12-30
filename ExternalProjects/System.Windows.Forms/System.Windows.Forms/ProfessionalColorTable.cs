@@ -166,11 +166,166 @@ namespace System.Windows.Forms
 				}
 			}
 		}
+
+		internal void RefreshColors ()
+		{
+			CalculateColors ();
+		}
 		#endregion
 
 		#region Private Methods
 		private void CalculateColors ()
 		{
+			if (ThemeEngine.IsDarkMode) {
+				// Wine Dark theme ToolStrip / MenuStrip / StatusStrip colors
+				button_checked_gradient_begin = Color.FromArgb (38, 79, 120);
+				button_checked_gradient_end = Color.FromArgb (38, 79, 120);
+				button_checked_gradient_middle = Color.FromArgb (38, 79, 120);
+				button_checked_highlight = Color.FromArgb (38, 79, 120);
+				button_checked_highlight_border = Color.FromArgb (48, 150, 250);
+
+				button_pressed_border = Color.FromArgb (48, 150, 250);
+				button_pressed_gradient_begin = Color.FromArgb (34, 70, 108);
+				button_pressed_gradient_end = Color.FromArgb (34, 70, 108);
+				button_pressed_gradient_middle = Color.FromArgb (34, 70, 108);
+				button_pressed_highlight = Color.FromArgb (34, 70, 108);
+				button_pressed_highlight_border = Color.FromArgb (48, 150, 250);
+
+				button_selected_border = Color.FromArgb (48, 150, 250);
+				button_selected_gradient_begin = Color.FromArgb (52, 82, 118);
+				button_selected_gradient_end = Color.FromArgb (52, 82, 118);
+				button_selected_gradient_middle = Color.FromArgb (52, 82, 118);
+				button_selected_highlight = Color.FromArgb (52, 82, 118);
+				button_selected_highlight_border = Color.FromArgb (48, 150, 250);
+
+				check_background = Color.FromArgb (38, 79, 120);
+				check_pressed_background = Color.FromArgb (48, 100, 152);
+				check_selected_background = Color.FromArgb (48, 100, 152);
+
+				grip_dark = Color.FromArgb (82, 82, 88);
+				grip_light = Color.FromArgb (28, 28, 30);
+
+				image_margin_gradient_begin = Color.FromArgb (45, 45, 48);
+				image_margin_gradient_end = Color.FromArgb (45, 45, 48);
+				image_margin_gradient_middle = Color.FromArgb (45, 45, 48);
+				image_margin_revealed_gradient_begin = Color.FromArgb (45, 45, 48);
+				image_margin_revealed_gradient_end = Color.FromArgb (45, 45, 48);
+				image_margin_revealed_gradient_middle = Color.FromArgb (45, 45, 48);
+
+				menu_border = Color.FromArgb (70, 70, 74);
+				menu_item_border = Color.FromArgb (48, 150, 250);
+
+				menu_item_pressed_gradient_begin = Color.FromArgb (58, 58, 62);
+				menu_item_pressed_gradient_end = Color.FromArgb (58, 58, 62);
+				menu_item_pressed_gradient_middle = Color.FromArgb (58, 58, 62);
+				menu_item_selected = Color.FromArgb (52, 82, 118);
+				menu_item_selected_gradient_begin = Color.FromArgb (52, 82, 118);
+				menu_item_selected_gradient_end = Color.FromArgb (52, 82, 118);
+
+				menu_strip_gradient_begin = Color.FromArgb (45, 45, 48);
+				menu_strip_gradient_end = Color.FromArgb (45, 45, 48);
+
+				overflow_button_gradient_begin = Color.FromArgb (56, 56, 60);
+				overflow_button_gradient_end = Color.FromArgb (45, 45, 48);
+				overflow_button_gradient_middle = Color.FromArgb (50, 50, 54);
+
+				rafting_container_gradient_begin = Color.FromArgb (45, 45, 48);
+				rafting_container_gradient_end = Color.FromArgb (45, 45, 48);
+
+				separator_dark = Color.FromArgb (70, 70, 74);
+				separator_light = Color.FromArgb (56, 56, 60);
+
+				status_strip_gradient_begin = Color.FromArgb (45, 45, 48);
+				status_strip_gradient_end = Color.FromArgb (45, 45, 48);
+
+				tool_strip_border = Color.FromArgb (64, 64, 68);
+				tool_strip_content_panel_gradient_begin = Color.FromArgb (45, 45, 48);
+				tool_strip_content_panel_gradient_end = Color.FromArgb (45, 45, 48);
+				tool_strip_drop_down_background = Color.FromArgb (37, 37, 40);
+
+				tool_strip_gradient_begin = Color.FromArgb (45, 45, 48);
+				tool_strip_gradient_end = Color.FromArgb (45, 45, 48);
+				tool_strip_gradient_middle = Color.FromArgb (45, 45, 48);
+
+				tool_strip_panel_gradient_begin = Color.FromArgb (45, 45, 48);
+				tool_strip_panel_gradient_end = Color.FromArgb (45, 45, 48);
+				return;
+			}
+
+			// Wine default Light theme ToolStrip / MenuStrip / StatusStrip colors
+			button_checked_gradient_begin = Color.FromArgb (204, 232, 255);
+			button_checked_gradient_end = Color.FromArgb (204, 232, 255);
+			button_checked_gradient_middle = Color.FromArgb (204, 232, 255);
+			button_checked_highlight = Color.FromArgb (204, 232, 255);
+			button_checked_highlight_border = Color.FromArgb (48, 150, 250);
+
+			button_pressed_border = Color.FromArgb (48, 150, 250);
+			button_pressed_gradient_begin = Color.FromArgb (179, 219, 255);
+			button_pressed_gradient_end = Color.FromArgb (179, 219, 255);
+			button_pressed_gradient_middle = Color.FromArgb (179, 219, 255);
+			button_pressed_highlight = Color.FromArgb (179, 219, 255);
+			button_pressed_highlight_border = Color.FromArgb (48, 150, 250);
+
+			button_selected_border = Color.FromArgb (48, 150, 250);
+			button_selected_gradient_begin = Color.FromArgb (204, 232, 255);
+			button_selected_gradient_end = Color.FromArgb (204, 232, 255);
+			button_selected_gradient_middle = Color.FromArgb (204, 232, 255);
+			button_selected_highlight = Color.FromArgb (204, 232, 255);
+			button_selected_highlight_border = Color.FromArgb (48, 150, 250);
+
+			check_background = Color.FromArgb (204, 232, 255);
+			check_pressed_background = Color.FromArgb (179, 219, 255);
+			check_selected_background = Color.FromArgb (179, 219, 255);
+
+			grip_dark = Color.FromArgb (160, 160, 160);
+			grip_light = Color.FromArgb (255, 255, 255);
+
+			image_margin_gradient_begin = Color.FromArgb (240, 240, 240);
+			image_margin_gradient_end = Color.FromArgb (240, 240, 240);
+			image_margin_gradient_middle = Color.FromArgb (240, 240, 240);
+			image_margin_revealed_gradient_begin = Color.FromArgb (240, 240, 240);
+			image_margin_revealed_gradient_end = Color.FromArgb (232, 232, 232);
+			image_margin_revealed_gradient_middle = Color.FromArgb (236, 236, 236);
+
+			menu_border = Color.FromArgb (160, 160, 160);
+			menu_item_border = Color.FromArgb (48, 150, 250);
+
+			menu_item_pressed_gradient_begin = Color.FromArgb (229, 241, 251);
+			menu_item_pressed_gradient_end = Color.FromArgb (229, 241, 251);
+			menu_item_pressed_gradient_middle = Color.FromArgb (229, 241, 251);
+			menu_item_selected = Color.FromArgb (204, 232, 255);
+			menu_item_selected_gradient_begin = Color.FromArgb (204, 232, 255);
+			menu_item_selected_gradient_end = Color.FromArgb (204, 232, 255);
+
+			menu_strip_gradient_begin = Color.FromArgb (240, 240, 240);
+			menu_strip_gradient_end = Color.FromArgb (240, 240, 240);
+
+			overflow_button_gradient_begin = Color.FromArgb (240, 240, 240);
+			overflow_button_gradient_end = Color.FromArgb (216, 216, 216);
+			overflow_button_gradient_middle = Color.FromArgb (228, 228, 228);
+
+			rafting_container_gradient_begin = Color.FromArgb (240, 240, 240);
+			rafting_container_gradient_end = Color.FromArgb (240, 240, 240);
+
+			separator_dark = Color.FromArgb (215, 215, 215);
+			separator_light = Color.FromArgb (255, 255, 255);
+
+			status_strip_gradient_begin = Color.FromArgb (240, 240, 240);
+			status_strip_gradient_end = Color.FromArgb (240, 240, 240);
+
+			tool_strip_border = Color.FromArgb (215, 215, 215);
+			tool_strip_content_panel_gradient_begin = Color.FromArgb (240, 240, 240);
+			tool_strip_content_panel_gradient_end = Color.FromArgb (240, 240, 240);
+			tool_strip_drop_down_background = Color.FromArgb (242, 242, 242);
+
+			tool_strip_gradient_begin = Color.FromArgb (240, 240, 240);
+			tool_strip_gradient_end = Color.FromArgb (240, 240, 240);
+			tool_strip_gradient_middle = Color.FromArgb (240, 240, 240);
+
+			tool_strip_panel_gradient_begin = Color.FromArgb (240, 240, 240);
+			tool_strip_panel_gradient_end = Color.FromArgb (240, 240, 240);
+			return;
+#pragma warning disable 162
 			switch (GetCurrentStyle ()) {
 				case ColorSchemes.Classic:
 					button_checked_gradient_begin = Color.Empty;
@@ -609,6 +764,7 @@ namespace System.Windows.Forms
 					tool_strip_panel_gradient_end = Color.FromArgb (253, 253, 253);
 					break;
 			}
+#pragma warning restore 162
 		}
 		
 		private ColorSchemes GetCurrentStyle ()

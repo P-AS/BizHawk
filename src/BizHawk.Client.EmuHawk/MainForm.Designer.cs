@@ -154,6 +154,9 @@ namespace BizHawk.Client.EmuHawk
 			this.extensionsToolStripMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
 			this.ClientOptionsMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
 			this.ProfilesMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
+			this.ThemeSubMenu = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
+			this.LightThemeMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
+			this.DarkThemeMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
 			this.toolStripSeparator9 = new BizHawk.WinForms.Controls.ToolStripSeparatorEx();
 			this.SpeedSkipSubMenu = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
 			this.ClockThrottleMenuItem = new BizHawk.WinForms.Controls.ToolStripMenuItemEx();
@@ -1077,6 +1080,7 @@ namespace BizHawk.Client.EmuHawk
             this.extensionsToolStripMenuItem,
             this.ClientOptionsMenuItem,
             this.ProfilesMenuItem,
+            this.ThemeSubMenu,
             this.toolStripSeparator9,
             this.SpeedSkipSubMenu,
             this.KeyPrioritySubMenu,
@@ -1148,6 +1152,24 @@ namespace BizHawk.Client.EmuHawk
 			// 
 			this.ProfilesMenuItem.Text = "&Profiles...";
 			this.ProfilesMenuItem.Click += new System.EventHandler(this.ProfilesMenuItem_Click);
+			// 
+			// ThemeSubMenu
+			// 
+			this.ThemeSubMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.LightThemeMenuItem,
+            this.DarkThemeMenuItem});
+			this.ThemeSubMenu.Text = "&Theme";
+			this.ThemeSubMenu.DropDownOpened += new System.EventHandler(this.ThemeSubMenu_DropDownOpened);
+			// 
+			// LightThemeMenuItem
+			// 
+			this.LightThemeMenuItem.Text = "&Light";
+			this.LightThemeMenuItem.Click += new System.EventHandler(this.LightThemeMenuItem_Click);
+			// 
+			// DarkThemeMenuItem
+			// 
+			this.DarkThemeMenuItem.Text = "&Dark";
+			this.DarkThemeMenuItem.Click += new System.EventHandler(this.DarkThemeMenuItem_Click);
 			// 
 			// SpeedSkipSubMenu
 			// 
@@ -2465,6 +2487,9 @@ namespace BizHawk.Client.EmuHawk
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx EmulationSubMenu;
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx ViewSubMenu;
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx ConfigSubMenu;
+		private BizHawk.WinForms.Controls.ToolStripMenuItemEx ThemeSubMenu;
+		private BizHawk.WinForms.Controls.ToolStripMenuItemEx LightThemeMenuItem;
+		private BizHawk.WinForms.Controls.ToolStripMenuItemEx DarkThemeMenuItem;
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx ToolsSubMenu;
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx RetroAchievementsMenuItem;
 		private BizHawk.WinForms.Controls.ToolStripMenuItemEx StartRetroAchievementsMenuItem;

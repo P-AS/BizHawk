@@ -136,8 +136,8 @@ namespace BizHawk.Client.EmuHawk
 			_hoverTimer.Tick += HoverTimerEventProcessor;
 			_hoverTimer.Stop();
 
-			_backColor = Color.White;
-			_foreColor = Color.Black;
+			_backColor = SystemColors.Window;
+			_foreColor = SystemColors.WindowText;
 		}
 
 		private void HoverTimerEventProcessor(object? sender, EventArgs e)

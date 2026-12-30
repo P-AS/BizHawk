@@ -311,7 +311,7 @@ namespace BizHawk.Client.EmuHawk
 				}
 				else
 				{
-					lblBG3.ForeColor = Color.Black;
+					lblBG3.ForeColor = SystemColors.ControlText;
 					if (toolTip1.GetToolTip(lblBG3) != "Mode 1 BG3 priority toggle bit of $2105 is CLEAR")
 						toolTip1.SetToolTip(lblBG3, "Mode 1 BG3 priority toggle bit of $2105 is CLEAR");
 				}

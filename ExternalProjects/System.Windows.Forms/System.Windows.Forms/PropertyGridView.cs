@@ -633,7 +633,7 @@ namespace System.Windows.Forms.PropertyGridInternal {
 
 			int xLoc = SplitterLocation+ENTRY_SPACING;
 			if (grid_item.PaintValueSupported) {
-				pevent.Graphics.DrawRectangle (Pens.Black, SplitterLocation + ENTRY_SPACING, 
+				pevent.Graphics.DrawRectangle (SystemPens.ControlText, SplitterLocation + ENTRY_SPACING, 
 							       rect.Y + 2, VALUE_PAINT_WIDTH + 1, row_height - ENTRY_SPACING*2);
 				grid_item.PaintValue (pevent.Graphics, 
 						      new Rectangle (SplitterLocation + ENTRY_SPACING + 1, 
@@ -701,7 +701,7 @@ namespace System.Windows.Forms.PropertyGridInternal {
 
 		private Rectangle DrawPlusMinus (Graphics g, int x, int y, bool expanded, bool category) {
 			Rectangle bounds = new Rectangle (x, y, 8, 8);
-			if (!category) g.FillRectangle (Brushes.White, bounds);
+			if (!category) g.FillRectangle (SystemBrushes.Window, bounds);
 			Pen pen = ThemeEngine.Current.ResPool.GetPen (property_grid.ViewForeColor);
 			g.DrawRectangle (pen, bounds);
 			g.DrawLine (pen, x+2, y+4, x + 6, y+4);

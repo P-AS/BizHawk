@@ -206,7 +206,7 @@ namespace System.Windows.Forms
 				e.Graphics.DrawRectangle (ThemeEngine.Current.ResPool.GetPen (this.ColorTable.ButtonSelectedBorder), e.ImageRectangle);
 			}
 			if (e.Item.Image == null)
-				ControlPaint.DrawMenuGlyph(e.Graphics, new Rectangle (6,5,7,6), MenuGlyph.Checkmark);
+				ControlPaint.DrawMenuGlyph(e.Graphics, new Rectangle (6,5,7,6), MenuGlyph.Checkmark, SystemColors.MenuText, Color.Empty);
 			
 			base.OnRenderItemCheck (e);
 		}
@@ -364,7 +364,7 @@ namespace System.Windows.Forms
 			// Don't clear and fill the background if we already painted an image there
 			if (e.ToolStrip.BackgroundImage != null) {
 				if (e.ToolStrip is StatusStrip)
-					e.Graphics.DrawLine (Pens.White, e.AffectedBounds.Left, e.AffectedBounds.Top, e.AffectedBounds.Right, e.AffectedBounds.Top);
+					e.Graphics.DrawLine (ThemeEngine.Current.ResPool.GetPen (this.ColorTable.SeparatorLight), e.AffectedBounds.Left, e.AffectedBounds.Top, e.AffectedBounds.Right, e.AffectedBounds.Top);
 			
 				return;
 			}
@@ -383,7 +383,7 @@ namespace System.Windows.Forms
 					e.Graphics.FillRectangle (b, e.AffectedBounds);
 					
 			if (e.ToolStrip is StatusStrip)
-				e.Graphics.DrawLine (Pens.White, e.AffectedBounds.Left, e.AffectedBounds.Top, e.AffectedBounds.Right, e.AffectedBounds.Top);
+				e.Graphics.DrawLine (ThemeEngine.Current.ResPool.GetPen (this.ColorTable.SeparatorDark), e.AffectedBounds.Left, e.AffectedBounds.Top, e.AffectedBounds.Right, e.AffectedBounds.Top);
 
 			base.OnRenderToolStripBackground (e);
 		}
@@ -436,33 +436,35 @@ namespace System.Windows.Forms
 		#region Private Methods
 		private static void PaintOverflowArrow (ToolStripItemRenderEventArgs e, Rectangle paint_here)
 		{
+			Pen fg = SystemPens.ControlText;
+			Pen hi = SystemPens.ControlLightLight;
 			if (e.ToolStrip.Orientation == Orientation.Horizontal) {
 				// Paint down arrow
 				Point arrow_loc = new Point (paint_here.X + 2, paint_here.Bottom - 9);
 
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 1, arrow_loc.Y + 1, arrow_loc.X + 5, arrow_loc.Y + 1);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X, arrow_loc.Y, arrow_loc.X + 4, arrow_loc.Y);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 1, arrow_loc.Y + 1, arrow_loc.X + 5, arrow_loc.Y + 1);
+				e.Graphics.DrawLine (fg, arrow_loc.X, arrow_loc.Y, arrow_loc.X + 4, arrow_loc.Y);
 
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 3, arrow_loc.Y + 4, arrow_loc.X + 5, arrow_loc.Y + 4);
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 3, arrow_loc.Y + 5, arrow_loc.X + 4, arrow_loc.Y + 5);
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 3, arrow_loc.Y + 4, arrow_loc.X + 3, arrow_loc.Y + 6);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 3, arrow_loc.Y + 4, arrow_loc.X + 5, arrow_loc.Y + 4);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 3, arrow_loc.Y + 5, arrow_loc.X + 4, arrow_loc.Y + 5);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 3, arrow_loc.Y + 4, arrow_loc.X + 3, arrow_loc.Y + 6);
 
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X, arrow_loc.Y + 3, arrow_loc.X + 4, arrow_loc.Y + 3);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X + 1, arrow_loc.Y + 4, arrow_loc.X + 3, arrow_loc.Y + 4);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X + 2, arrow_loc.Y + 4, arrow_loc.X + 2, arrow_loc.Y + 5);
+				e.Graphics.DrawLine (fg, arrow_loc.X, arrow_loc.Y + 3, arrow_loc.X + 4, arrow_loc.Y + 3);
+				e.Graphics.DrawLine (fg, arrow_loc.X + 1, arrow_loc.Y + 4, arrow_loc.X + 3, arrow_loc.Y + 4);
+				e.Graphics.DrawLine (fg, arrow_loc.X + 2, arrow_loc.Y + 4, arrow_loc.X + 2, arrow_loc.Y + 5);
 			} else {
 				Point arrow_loc = new Point (paint_here.Right - 9, paint_here.Y + 2);
 
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 1, arrow_loc.Y + 1, arrow_loc.X + 1, arrow_loc.Y + 5);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X, arrow_loc.Y, arrow_loc.X, arrow_loc.Y + 4);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 1, arrow_loc.Y + 1, arrow_loc.X + 1, arrow_loc.Y + 5);
+				e.Graphics.DrawLine (fg, arrow_loc.X, arrow_loc.Y, arrow_loc.X, arrow_loc.Y + 4);
 
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 4, arrow_loc.Y + 3, arrow_loc.X + 4, arrow_loc.Y + 5);
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 5, arrow_loc.Y + 3, arrow_loc.X + 5, arrow_loc.Y + 4);
-				e.Graphics.DrawLine (Pens.White, arrow_loc.X + 4, arrow_loc.Y + 3, arrow_loc.X + 6, arrow_loc.Y + 3);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 4, arrow_loc.Y + 3, arrow_loc.X + 4, arrow_loc.Y + 5);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 5, arrow_loc.Y + 3, arrow_loc.X + 5, arrow_loc.Y + 4);
+				e.Graphics.DrawLine (hi, arrow_loc.X + 4, arrow_loc.Y + 3, arrow_loc.X + 6, arrow_loc.Y + 3);
 
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X + 3, arrow_loc.Y, arrow_loc.X + 3, arrow_loc.Y + 4);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X + 4, arrow_loc.Y + 1, arrow_loc.X + 4, arrow_loc.Y + 3);
-				e.Graphics.DrawLine (Pens.Black, arrow_loc.X + 4, arrow_loc.Y + 2, arrow_loc.X + 5, arrow_loc.Y + 2);
+				e.Graphics.DrawLine (fg, arrow_loc.X + 3, arrow_loc.Y, arrow_loc.X + 3, arrow_loc.Y + 4);
+				e.Graphics.DrawLine (fg, arrow_loc.X + 4, arrow_loc.Y + 1, arrow_loc.X + 4, arrow_loc.Y + 3);
+				e.Graphics.DrawLine (fg, arrow_loc.X + 4, arrow_loc.Y + 2, arrow_loc.X + 5, arrow_loc.Y + 2);
 			}
 		}
 		#endregion

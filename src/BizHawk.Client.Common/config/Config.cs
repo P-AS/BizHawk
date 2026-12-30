@@ -118,6 +118,8 @@ namespace BizHawk.Client.Common
 
 		public bool StackOSDMessages { get; set; } = true;
 
+		public bool DarkMode { get; set; } = false;
+
 		private Dictionary<string, int> TargetZoomFactors { get; set; } = new()
 		{
 			[VSystemID.Raw.Doom] = 2,
