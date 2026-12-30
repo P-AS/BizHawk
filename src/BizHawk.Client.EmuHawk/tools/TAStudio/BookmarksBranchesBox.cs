@@ -655,13 +655,14 @@ namespace BizHawk.Client.EmuHawk
 						location.Y += h;
 					}
 
+					using var g = CreateGraphics();
 					_screenshot.UpdateValues(
 						bb,
 						branch.UserText,
 						location,
 						width: width,
 						height: bb.Height,
-						Graphics.FromHwnd(Handle).MeasureString);
+						g.MeasureString);
 					_screenshot.FadeIn();
 				}
 				else

@@ -22,6 +22,9 @@ if [ -z "$libpath" ]; then
 	libpath="/usr/lib"
 fi
 export LD_LIBRARY_PATH="$PWD/dll:$PWD:$libpath"
+if [ -d "$PWD/gac" ]; then
+	export MONO_GAC_PREFIX="$PWD/gac${MONO_GAC_PREFIX:+:$MONO_GAC_PREFIX}"
+fi
 export MONO_CRASH_NOFILE=1
 export MONO_WINFORMS_XIM_STYLE=disabled # see https://bugzilla.xamarin.com/show_bug.cgi?id=28047#c9
 if (ps -C "mono" -o "cmd" --no-headers | grep -Fq "EmuHawk.exe"); then

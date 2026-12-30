@@ -1,8 +1,6 @@
 // #define DEBUG_OPENGL
 
-#if DEBUG_OPENGL
 using System.Runtime.InteropServices;
-#endif
 
 using Silk.NET.OpenGL;
 
@@ -14,13 +12,148 @@ using static SDL2.SDL;
 namespace BizHawk.Bizware.Graphics
 {
 	/// <summary>
-	/// Wraps an SDL2 OpenGL context
+	/// Wraps an OpenGL context (native Wayland EGL subsurface on Wayland Linux, SDL2 on X11/Windows)
 	/// </summary>
 	public class SDL2OpenGLContext : IDisposable
 	{
+		private const string LIBEGL = "libEGL.so.1";
+		private const uint EGL_PLATFORM_WAYLAND_KHR = 0x31D8;
+		private const uint EGL_OPENGL_API = 0x30A2;
+		private const int EGL_RED_SIZE = 0x3024;
+		private const int EGL_GREEN_SIZE = 0x3023;
+		private const int EGL_BLUE_SIZE = 0x3022;
+		private const int EGL_ALPHA_SIZE = 0x3021;
+		private const int EGL_SURFACE_TYPE = 0x3033;
+		private const int EGL_NONE = 0x3038;
+		private const int EGL_RENDERABLE_TYPE = 0x3040;
+		private const int EGL_HEIGHT = 0x3056;
+		private const int EGL_WIDTH = 0x3057;
+		private const int EGL_PBUFFER_BIT = 0x0001;
+		private const int EGL_WINDOW_BIT = 0x0004;
+		private const int EGL_OPENGL_BIT = 0x0008;
+		private const int EGL_CONTEXT_MAJOR_VERSION = 0x3098;
+		private const int EGL_CONTEXT_MINOR_VERSION = 0x30FB;
+		private const int EGL_CONTEXT_OPENGL_PROFILE_MASK = 0x30FD;
+		private const int EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT = 0x00000001;
+		private const int EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT = 0x00000002;
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglGetPlatformDisplay(uint platform, IntPtr native_display, IntPtr attrib_list);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglGetDisplay(IntPtr display_id);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglInitialize(IntPtr dpy, out int major, out int minor);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglBindAPI(uint api);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglChooseConfig(IntPtr dpy, int[] attrib_list, [Out] IntPtr[] configs, int config_size, out int num_config);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglCreateWindowSurface(IntPtr dpy, IntPtr config, IntPtr win, IntPtr attrib_list);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglCreatePbufferSurface(IntPtr dpy, IntPtr config, int[] attrib_list);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglDestroySurface(IntPtr dpy, IntPtr surface);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglCreateContext(IntPtr dpy, IntPtr config, IntPtr share_context, int[] attrib_list);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglDestroyContext(IntPtr dpy, IntPtr ctx);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglMakeCurrent(IntPtr dpy, IntPtr draw, IntPtr read, IntPtr ctx);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglGetCurrentContext();
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglSwapBuffers(IntPtr dpy, IntPtr surface);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglSwapInterval(IntPtr dpy, int interval);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr eglGetProcAddress([MarshalAs(UnmanagedType.LPStr)] string procname);
+
+		[DllImport(LIBEGL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern int eglGetError();
+
+		private static readonly bool UseWaylandEgl;
+		private static readonly IntPtr EglDisplay;
+		private static readonly IntPtr EglConfig;
+		private static readonly bool EglSupportsPbuffer;
+
 #pragma warning disable CA1065 // not sure how else to handle failure other than throwing with a good message
 		static SDL2OpenGLContext()
 		{
+			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive)
+			{
+				var wlDisplay = WaylandImports.mwf_wl_get_display();
+				if (wlDisplay != IntPtr.Zero)
+				{
+					var dpy = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, wlDisplay, IntPtr.Zero);
+					if (dpy == IntPtr.Zero)
+					{
+						dpy = eglGetDisplay(wlDisplay);
+					}
+
+					if (dpy == IntPtr.Zero || eglInitialize(dpy, out _, out _) == 0)
+					{
+						throw new Exception($"Could not initialize Wayland EGL display! EGL Error: 0x{eglGetError():X}");
+					}
+
+					if (eglBindAPI(EGL_OPENGL_API) == 0)
+					{
+						throw new Exception($"Could not bind desktop OpenGL API on Wayland EGL! EGL Error: 0x{eglGetError():X}");
+					}
+
+					var configs = new IntPtr[1];
+					int[] attribsWithPbuffer =
+					{
+						EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+						EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+						EGL_RED_SIZE, 8,
+						EGL_GREEN_SIZE, 8,
+						EGL_BLUE_SIZE, 8,
+						EGL_NONE,
+					};
+					if (eglChooseConfig(dpy, attribsWithPbuffer, configs, 1, out var numCfg) != 0 && numCfg > 0)
+					{
+						EglSupportsPbuffer = true;
+					}
+					else
+					{
+						int[] attribsWindowOnly =
+						{
+							EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+							EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+							EGL_RED_SIZE, 8,
+							EGL_GREEN_SIZE, 8,
+							EGL_BLUE_SIZE, 8,
+							EGL_NONE,
+						};
+						if (eglChooseConfig(dpy, attribsWindowOnly, configs, 1, out numCfg) == 0 || numCfg == 0)
+						{
+							throw new Exception($"Could not choose Wayland EGL OpenGL config! EGL Error: 0x{eglGetError():X}");
+						}
+
+						EglSupportsPbuffer = false;
+					}
+
+					EglDisplay = dpy;
+					EglConfig = configs[0];
+					UseWaylandEgl = true;
+					return;
+				}
+			}
+
 			if (OSTailoredCode.IsUnixHost)
 			{
 				// make sure that Linux uses the x11 video driver
@@ -115,6 +248,28 @@ namespace BizHawk.Bizware.Graphics
 
 		private IntPtr _sdlWindow;
 		private IntPtr _glContext;
+		private IntPtr _wlSubsurface;
+		private IntPtr _eglSurface;
+
+		private static IntPtr CreateWaylandEglContext(int majorVersion, int minorVersion, bool coreProfile, bool shareContext)
+		{
+			_ = eglBindAPI(EGL_OPENGL_API);
+			var share = shareContext ? eglGetCurrentContext() : IntPtr.Zero;
+			int[] ctxAttribs =
+			{
+				EGL_CONTEXT_MAJOR_VERSION, majorVersion,
+				EGL_CONTEXT_MINOR_VERSION, minorVersion,
+				EGL_CONTEXT_OPENGL_PROFILE_MASK, coreProfile ? EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT : EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT,
+				EGL_NONE,
+			};
+			var ctx = eglCreateContext(EglDisplay, EglConfig, share, ctxAttribs);
+			if (ctx == IntPtr.Zero)
+			{
+				throw new Exception($"Could not create Wayland EGL OpenGL {majorVersion}.{minorVersion} context! EGL Error: 0x{eglGetError():X}");
+			}
+
+			return ctx;
+		}
 
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		private static void SetAttributes(int majorVersion, int minorVersion, bool coreProfile, bool shareContext)
@@ -186,6 +341,47 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public SDL2OpenGLContext(IntPtr nativeWindowhandle, int majorVersion, int minorVersion, bool coreProfile)
 		{
+			if (UseWaylandEgl)
+			{
+				var ctrlId = unchecked((ulong)nativeWindowhandle.ToInt64());
+				ulong topId = 0;
+				int x = 0, y = 0, w = 1, h = 1;
+				if (WaylandImports.mwf_wl_egl_find_toplevel(ctrlId, out var foundTop, out var fx, out var fy, out var fw, out var fh) != 0)
+				{
+					topId = foundTop;
+					x = fx;
+					y = fy;
+					w = Math.Max(1, fw);
+					h = Math.Max(1, fh);
+				}
+
+				_wlSubsurface = WaylandImports.mwf_wl_egl_create(topId, ctrlId, x, y, w, h);
+				if (_wlSubsurface == IntPtr.Zero)
+				{
+					throw new Exception($"Could not create Wayland EGL subsurface for control handle 0x{ctrlId:X}");
+				}
+
+				try
+				{
+					var wlEglWin = WaylandImports.mwf_wl_egl_get_native_window(_wlSubsurface);
+					_eglSurface = eglCreateWindowSurface(EglDisplay, EglConfig, wlEglWin, IntPtr.Zero);
+					if (_eglSurface == IntPtr.Zero)
+					{
+						throw new Exception($"Could not create Wayland EGL window surface! EGL Error: 0x{eglGetError():X}");
+					}
+
+					_glContext = CreateWaylandEglContext(majorVersion, minorVersion, coreProfile, shareContext: false);
+					MakeContextCurrent();
+				}
+				catch
+				{
+					Dispose();
+					throw;
+				}
+
+				return;
+			}
+
 			// Controls are not shared, they are the sharees
 			SetAttributes(majorVersion, minorVersion, coreProfile, shareContext: false);
 
@@ -209,6 +405,28 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public SDL2OpenGLContext(int majorVersion, int minorVersion, bool coreProfile)
 		{
+			if (UseWaylandEgl)
+			{
+				try
+				{
+					if (EglSupportsPbuffer)
+					{
+						int[] pbufAttribs = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+						_eglSurface = eglCreatePbufferSurface(EglDisplay, EglConfig, pbufAttribs);
+					}
+
+					_glContext = CreateWaylandEglContext(majorVersion, minorVersion, coreProfile, shareContext: true);
+					MakeContextCurrent();
+				}
+				catch
+				{
+					Dispose();
+					throw;
+				}
+
+				return;
+			}
+
 			// offscreen contexts are shared (as we want to send texture from it over to our control's context)
 			// make sure to set the current graphics control context before creating this context
 			SetAttributes(majorVersion, minorVersion, coreProfile, shareContext: true);
@@ -233,6 +451,34 @@ namespace BizHawk.Bizware.Graphics
 
 		public void Dispose()
 		{
+			if (UseWaylandEgl)
+			{
+				if (_glContext != IntPtr.Zero)
+				{
+					if (eglGetCurrentContext() == _glContext)
+					{
+						_ = eglMakeCurrent(EglDisplay, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+					}
+
+					_ = eglDestroyContext(EglDisplay, _glContext);
+					_glContext = IntPtr.Zero;
+				}
+
+				if (_eglSurface != IntPtr.Zero)
+				{
+					_ = eglDestroySurface(EglDisplay, _eglSurface);
+					_eglSurface = IntPtr.Zero;
+				}
+
+				if (_wlSubsurface != IntPtr.Zero)
+				{
+					WaylandImports.mwf_wl_egl_destroy(_wlSubsurface);
+					_wlSubsurface = IntPtr.Zero;
+				}
+
+				return;
+			}
+
 			if (_glContext != IntPtr.Zero)
 			{
 				SDL_GL_DeleteContext(_glContext);
@@ -246,11 +492,23 @@ namespace BizHawk.Bizware.Graphics
 			}
 		}
 
-		public bool IsCurrent => SDL_GL_GetCurrentContext() == _glContext;
+		public bool IsCurrent => UseWaylandEgl
+			? eglGetCurrentContext() == _glContext
+			: SDL_GL_GetCurrentContext() == _glContext;
 
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public void MakeContextCurrent()
 		{
+			if (UseWaylandEgl)
+			{
+				if (eglMakeCurrent(EglDisplay, _eglSurface, _eglSurface, _glContext) == 0)
+				{
+					throw new Exception($"Failed to set Wayland EGL context current! EGL Error: 0x{eglGetError():X}");
+				}
+
+				return;
+			}
+
 			// no-op if already current
 			if (SDL_GL_MakeCurrent(_sdlWindow, _glContext) != 0)
 			{
@@ -261,6 +519,16 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public static void MakeNoneCurrent()
 		{
+			if (UseWaylandEgl)
+			{
+				if (eglMakeCurrent(EglDisplay, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0)
+				{
+					throw new Exception($"Failed to clear Wayland EGL context! EGL Error: 0x{eglGetError():X}");
+				}
+
+				return;
+			}
+
 			// no-op if nothing is current
 			if (SDL_GL_MakeCurrent(IntPtr.Zero, IntPtr.Zero) != 0)
 			{
@@ -269,13 +537,19 @@ namespace BizHawk.Bizware.Graphics
 		}
 
 		public static IntPtr GetGLProcAddress(string proc)
-			=> SDL_GL_GetProcAddress(proc);
+			=> UseWaylandEgl ? eglGetProcAddress(proc) : SDL_GL_GetProcAddress(proc);
 
 		public void SetVsync(bool state)
 		{
 			if (!IsCurrent)
 			{
 				throw new InvalidOperationException("Tried to set Vsync on non-active context");
+			}
+
+			if (UseWaylandEgl)
+			{
+				_ = eglSwapInterval(EglDisplay, state ? 1 : 0);
+				return;
 			}
 
 			_ = SDL_GL_SetSwapInterval(state ? 1 : 0);
@@ -286,6 +560,16 @@ namespace BizHawk.Bizware.Graphics
 			if (!IsCurrent)
 			{
 				throw new InvalidOperationException("Tried to swap buffers on non-active context");
+			}
+
+			if (UseWaylandEgl)
+			{
+				if (_eglSurface != IntPtr.Zero)
+				{
+					_ = eglSwapBuffers(EglDisplay, _eglSurface);
+				}
+
+				return;
 			}
 
 			SDL_GL_SwapWindow(_sdlWindow);

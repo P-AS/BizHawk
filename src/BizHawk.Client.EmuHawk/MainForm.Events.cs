@@ -1453,13 +1453,14 @@ namespace BizHawk.Client.EmuHawk
 			var height = bb.Height;
 			var location = PointToScreen(MainStatusBar.Location);
 			location.Offset(((e as MouseEventArgs)?.X ?? 50) - width/2, -height);
+			using var g = CreateGraphics();
 			_screenshotTooltip.UpdateValues(
 				bb,
 				captionText: string.Empty,
 				location,
 				width: width,
 				height: height,
-				Graphics.FromHwnd(Handle).MeasureString);
+				g.MeasureString);
 			_screenshotTooltip.FadeIn();
 		}
 

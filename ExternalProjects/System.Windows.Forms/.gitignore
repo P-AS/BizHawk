@@ -1,0 +1,7 @@
+build/
+common/Consts.cs
+resources/keyboards.resources
+resources/System.Windows.Forms.resources
+wayland/libmwf_wayland.so
+wayland/*-protocol.c
+wayland/*-protocol.h

@@ -4833,6 +4833,11 @@ namespace BizHawk.Client.EmuHawk
 			// Cursor.Clip is a no-op on Linux, so we need this too
 			if (OSTailoredCode.IsUnixHost)
 			{
+				if (WaylandImports.IsWaylandActive)
+				{
+					WaylandImports.mwf_wl_set_pointer_hidden(wantCapture ? 1 : 0);
+					return;
+				}
 #if true
 				if (_x11Display == IntPtr.Zero)
 				{
