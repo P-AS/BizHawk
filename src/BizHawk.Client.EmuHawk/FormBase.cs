@@ -79,6 +79,23 @@ namespace BizHawk.Client.EmuHawk
 
 		public FormBase() => base.Text = PLACEHOLDER_TITLE;
 
+		protected override void CreateHandle()
+		{
+			// Mono's XplatUIX11 subtracts window decorations from MinimumSize when setting
+			// WM_NORMAL_HINTS, which yields a negative min_height when MinimumSize is unset/small
+			// and causes strict XWayland bridges (e.g. xwayland-satellite) to abort on Wayland protocol error.
+			if (OSTailoredCode.IsUnixHost && MinimumSize.Height < 64)
+			{
+				var minW = Math.Max(MinimumSize.Width, 128);
+				var minH = 64;
+				if (MaximumSize.Width > 0) minW = Math.Min(minW, MaximumSize.Width);
+				if (MaximumSize.Height > 0) minH = Math.Min(minH, MaximumSize.Height);
+				MinimumSize = new Size(minW, minH);
+			}
+
+			base.CreateHandle();
+		}
+
 		protected override void OnLoad(EventArgs e)
 		{
 			try
