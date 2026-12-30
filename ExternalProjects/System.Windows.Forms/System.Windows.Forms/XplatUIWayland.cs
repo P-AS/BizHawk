@@ -1081,8 +1081,15 @@ namespace System.Windows.Forms {
 		{
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
 			if (hwnd == null || hwnd.zombie) return;
+			Rectangle full = new Rectangle (0, 0, Math.Max (1, hwnd.width), Math.Max (1, hwnd.height));
 			if (clear || rc.IsEmpty) {
-				rc = new Rectangle (0, 0, Math.Max (1, hwnd.width), Math.Max (1, hwnd.height));
+				rc = full;
+			} else {
+				// Expand partial invalidation rects by 2 logical px so anti-aliased strokes and 1px borders
+				// at fractional HiDPI scales (e.g. 1.75x) never leave stray fringe pixels outside the clip rect.
+				rc.Inflate (2, 2);
+				rc = Rectangle.Intersect (rc, full);
+				if (rc.IsEmpty) return;
 			}
 			InvalidateSubtree (hwnd, rc);
 		}
@@ -1142,15 +1149,15 @@ namespace System.Windows.Forms {
 			if (height < 1) height = 1;
 			float sx, sy;
 			GetHandleScale (handle, out sx, out sy);
-			int pw = Math.Max (1, (int) Math.Ceiling (width * sx));
-			int ph = Math.Max (1, (int) Math.Ceiling (height * sy));
+			int pw = Math.Max (1, (int) Math.Ceiling (width * sx) + 1);
+			int ph = Math.Max (1, (int) Math.Ceiling (height * sy) + 1);
 			offscreen_drawable = new WaylandOffscreenDrawable {
 				Handle = handle,
 				Bitmap = new Bitmap (pw, ph, PixelFormat.Format32bppPArgb),
 				LogicalW = width,
 				LogicalH = height,
-				ScaleX = (float) pw / width,
-				ScaleY = (float) ph / height,
+				ScaleX = sx,
+				ScaleY = sy,
 			};
 		}
 
@@ -1173,13 +1180,13 @@ namespace System.Windows.Forms {
 			if (d == null) return base.GetOffscreenGraphics (offscreen_drawable);
 			float sx, sy;
 			GetHandleScale (d.Handle, out sx, out sy);
-			int pw = Math.Max (1, (int) Math.Ceiling (d.LogicalW * sx));
-			int ph = Math.Max (1, (int) Math.Ceiling (d.LogicalH * sy));
-			if (d.Bitmap == null || d.Bitmap.Width != pw || d.Bitmap.Height != ph) {
+			int pw = Math.Max (1, (int) Math.Ceiling (d.LogicalW * sx) + 1);
+			int ph = Math.Max (1, (int) Math.Ceiling (d.LogicalH * sy) + 1);
+			if (d.Bitmap == null || d.Bitmap.Width != pw || d.Bitmap.Height != ph || d.ScaleX != sx || d.ScaleY != sy) {
 				if (d.Bitmap != null) d.Bitmap.Dispose ();
 				d.Bitmap = new Bitmap (pw, ph, PixelFormat.Format32bppPArgb);
-				d.ScaleX = (float) pw / d.LogicalW;
-				d.ScaleY = (float) ph / d.LogicalH;
+				d.ScaleX = sx;
+				d.ScaleY = sy;
 			}
 			Graphics g = Graphics.FromImage (d.Bitmap);
 			if (d.ScaleX != 1.0f || d.ScaleY != 1.0f) {

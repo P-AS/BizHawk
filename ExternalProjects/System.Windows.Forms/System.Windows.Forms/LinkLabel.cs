@@ -108,10 +108,10 @@ namespace System.Windows.Forms
 
 			string_format.FormatFlags |= StringFormatFlags.NoClip;
 			
-			ActiveLinkColor = Color.Red;
+			ActiveLinkColor = ThemeEngine.IsDarkMode ? Color.FromArgb (255, 255, 110, 110) : Color.Red;
 			DisabledLinkColor = ThemeEngine.Current.ColorGrayText;
-			LinkColor = Color.FromArgb (255, 0, 0, 255);
-			VisitedLinkColor = Color.FromArgb (255, 128, 0, 128);
+			LinkColor = ThemeEngine.IsDarkMode ? Color.FromArgb (255, 100, 175, 255) : Color.FromArgb (255, 0, 0, 255);
+			VisitedLinkColor = ThemeEngine.IsDarkMode ? Color.FromArgb (255, 185, 130, 255) : Color.FromArgb (255, 128, 0, 128);
 			SetStyle (ControlStyles.Selectable, false);
 			SetStyle (ControlStyles.ResizeRedraw | 
 				ControlStyles.UserPaint | 

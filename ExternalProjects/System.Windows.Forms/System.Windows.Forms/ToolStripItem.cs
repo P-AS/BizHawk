@@ -1121,7 +1121,7 @@ namespace System.Windows.Forms
 
 		protected virtual void OnMouseLeave (EventArgs e)
 		{
-			if (this.CanSelect) {
+			if (this.CanSelect || this.is_selected || this.is_pressed) {
 				this.is_selected = false;
 				this.is_pressed = false;
 				this.Invalidate ();
