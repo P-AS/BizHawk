@@ -680,6 +680,7 @@ namespace System.Windows.Forms {
 						SendMessage (handle, Msg.WM_ACTIVATE, (IntPtr) WindowActiveFlags.WA_ACTIVE, prev);
 					}
 					InvalidateSubtree (hwnd, new Rectangle (0, 0, hwnd.width, hwnd.height));
+					info.NeedsPresent = true;
 				}
 			} else if (wasVisible != visible) {
 				if (visible) {
@@ -794,6 +795,7 @@ namespace System.Windows.Forms {
 				}
 				if (hwnd.visible) {
 					InvalidateSubtree (hwnd, new Rectangle (0, 0, hwnd.width, hwnd.height));
+					if (info != null) info.NeedsPresent = true;
 				}
 			}
 		}
@@ -969,19 +971,16 @@ namespace System.Windows.Forms {
 		internal override DragDropEffects StartDrag (IntPtr handle, object data, DragDropEffects allowedEffects) { return DragDropEffects.None; }
 		#endregion
 
-		#region Painting (Zero-Copy wl_shm ARGB32)
-		private void EnqueuePaint (Hwnd hwnd, bool client)
+		#region Painting (Double-Buffered wl_shm ARGB32, Strict Top-Down Tree Order)
+		private void MarkDirty (Hwnd hwnd, bool client)
 		{
 			if (hwnd == null || hwnd.zombie || !IsEffectivelyVisible (hwnd)) return;
 			if (client) {
-				if (hwnd.expose_pending) return;
 				hwnd.expose_pending = true;
-				PostMessage (hwnd.Handle, Msg.WM_PAINT, IntPtr.Zero, IntPtr.Zero);
 			} else {
-				if (hwnd.nc_expose_pending) return;
 				hwnd.nc_expose_pending = true;
-				PostMessage (hwnd.Handle, Msg.WM_NCPAINT, IntPtr.Zero, IntPtr.Zero);
 			}
+			if (initialized) mwf_wl_wakeup ();
 		}
 
 		private void InvalidateSubtree (Hwnd hwnd, Rectangle rc)
@@ -994,11 +993,11 @@ namespace System.Windows.Forms {
 			if (hwnd.ClientRect.X != 0 || hwnd.ClientRect.Y != 0 ||
 			    hwnd.ClientRect.Width != hwnd.width || hwnd.ClientRect.Height != hwnd.height) {
 				hwnd.AddNcInvalidArea (new Rectangle (0, 0, hwnd.width, hwnd.height));
-				EnqueuePaint (hwnd, false);
+				MarkDirty (hwnd, false);
 			}
 
 			hwnd.AddInvalidArea (rc);
-			EnqueuePaint (hwnd, true);
+			MarkDirty (hwnd, true);
 
 			if (hwnd.children != null) {
 				for (int i = 0; i < hwnd.children.Count; i++) {
@@ -1007,11 +1006,62 @@ namespace System.Windows.Forms {
 					Rectangle cBounds = new Rectangle (child.x, child.y, child.width, child.height);
 					Rectangle inter = Rectangle.Intersect (rc, cBounds);
 					if (!inter.IsEmpty) {
-						Rectangle childLocal = new Rectangle (inter.X - child.x, inter.Y - child.y, inter.Width, inter.Height);
+						int cw = child.ClientRect.Width > 0 ? child.ClientRect.Width : child.width;
+						int ch = child.ClientRect.Height > 0 ? child.ClientRect.Height : child.height;
+						Rectangle childLocal = new Rectangle (
+							Math.Max (0, inter.X - child.x - child.ClientRect.X),
+							Math.Max (0, inter.Y - child.y - child.ClientRect.Y),
+							Math.Min (cw, inter.Width),
+							Math.Min (ch, inter.Height));
 						InvalidateSubtree (child, childLocal);
 					}
 				}
 			}
+		}
+
+		private bool FindNextPaintInSubtree (Hwnd root, out IntPtr handle, out Msg paintMsg)
+		{
+			if (root == null || root.zombie || !root.visible) {
+				handle = IntPtr.Zero;
+				paintMsg = Msg.WM_NULL;
+				return false;
+			}
+			if (root.nc_expose_pending) {
+				handle = root.Handle;
+				paintMsg = Msg.WM_NCPAINT;
+				return true;
+			}
+			if (root.expose_pending) {
+				handle = root.Handle;
+				paintMsg = Msg.WM_PAINT;
+				return true;
+			}
+			if (root.children != null) {
+				for (int i = 0; i < root.children.Count; i++) {
+					Hwnd child = root.children [i] as Hwnd;
+					if (child != null && FindNextPaintInSubtree (child, out handle, out paintMsg)) {
+						return true;
+					}
+				}
+			}
+			handle = IntPtr.Zero;
+			paintMsg = Msg.WM_NULL;
+			return false;
+		}
+
+		private bool TryGetNextPaintMessage (out MSG msg)
+		{
+			foreach (WlWindowInfo info in toplevels.Values) {
+				if (info.Hwnd == null || !info.Hwnd.visible || info.Hwnd.zombie) continue;
+				IntPtr h;
+				Msg pm;
+				if (FindNextPaintInSubtree (info.Hwnd, out h, out pm)) {
+					msg = new MSG { hwnd = h, message = pm };
+					return true;
+				}
+			}
+			msg = default (MSG);
+			return false;
 		}
 
 		internal override void Invalidate (IntPtr handle, Rectangle rc, bool clear)
@@ -1029,18 +1079,31 @@ namespace System.Windows.Forms {
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
 			if (hwnd == null || hwnd.zombie) return;
 			hwnd.AddNcInvalidArea (new Rectangle (0, 0, Math.Max (1, hwnd.width), Math.Max (1, hwnd.height)));
-			EnqueuePaint (hwnd, false);
+			MarkDirty (hwnd, false);
+		}
+
+		private bool HasDirtyAncestor (Hwnd hwnd)
+		{
+			Hwnd cur = hwnd != null ? hwnd.parent : null;
+			int guard = 0;
+			while (cur != null && guard++ < 128) {
+				if (cur.expose_pending || cur.nc_expose_pending) return true;
+				cur = cur.parent;
+			}
+			return false;
 		}
 
 		internal override void UpdateWindow (IntPtr handle)
 		{
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
 			if (hwnd == null || hwnd.zombie || !IsEffectivelyVisible (hwnd)) return;
-			if (hwnd.nc_expose_pending) {
-				SendMessage (handle, Msg.WM_NCPAINT, IntPtr.Zero, IntPtr.Zero);
-			}
-			if (hwnd.expose_pending) {
-				SendMessage (handle, Msg.WM_PAINT, IntPtr.Zero, IntPtr.Zero);
+			// Do not paint a child prematurely while an ancestor is still dirty (the ancestor's paint would overwrite it)
+			if (HasDirtyAncestor (hwnd)) return;
+			IntPtr ph;
+			Msg pm;
+			int guard = 0;
+			while (FindNextPaintInSubtree (hwnd, out ph, out pm) && guard++ < 4096) {
+				SendMessage (ph, pm, IntPtr.Zero, IntPtr.Zero);
 			}
 			FlushPresents ();
 		}
@@ -1086,6 +1149,26 @@ namespace System.Windows.Forms {
 				}
 				hwnd.expose_pending = false;
 				hwnd.ClearInvalidArea ();
+				// Because parent and child share one wl_shm canvas, painting a container overwrites overlapping children;
+				// ensure those children repaint immediately afterward in top-down order before the frame is presented.
+				if (hwnd.children != null && hwnd.children.Count > 0) {
+					for (int i = 0; i < hwnd.children.Count; i++) {
+						Hwnd child = hwnd.children [i] as Hwnd;
+						if (child == null || !child.visible || child.zombie) continue;
+						Rectangle cBounds = new Rectangle (child.x, child.y, child.width, child.height);
+						Rectangle inter = Rectangle.Intersect (paintClipLocal, cBounds);
+						if (!inter.IsEmpty) {
+							int cw = child.ClientRect.Width > 0 ? child.ClientRect.Width : child.width;
+							int ch = child.ClientRect.Height > 0 ? child.ClientRect.Height : child.height;
+							Rectangle childLocal = new Rectangle (
+								Math.Max (0, inter.X - child.x - child.ClientRect.X),
+								Math.Max (0, inter.Y - child.y - child.ClientRect.Y),
+								Math.Min (cw, inter.Width),
+								Math.Min (ch, inter.Height));
+							InvalidateSubtree (child, childLocal);
+						}
+					}
+				}
 			} else {
 				paintClipLocal = hwnd.nc_invalid;
 				if (paintClipLocal.IsEmpty) {
@@ -1161,6 +1244,11 @@ namespace System.Windows.Forms {
 		{
 			foreach (WlWindowInfo info in toplevels.Values) {
 				if (info.NeedsPresent && info.NativeWindow != IntPtr.Zero && info.Hwnd != null && info.Hwnd.visible) {
+					IntPtr dummyH;
+					Msg dummyM;
+					if (FindNextPaintInSubtree (info.Hwnd, out dummyH, out dummyM)) {
+						continue;
+					}
 					Rectangle d = info.PendingDamage;
 					info.NeedsPresent = false;
 					info.PendingDamage = Rectangle.Empty;
@@ -1298,6 +1386,7 @@ namespace System.Windows.Forms {
 						if (newW != topHwnd.width || newH != topHwnd.height) {
 							topHwnd.width = newW;
 							topHwnd.height = newH;
+							mwf_wl_window_resize (topInfo.NativeWindow, newW, newH);
 							PerformNCCalc (topHwnd);
 							SyncControlGeometryRecursive (topHwnd);
 
@@ -1310,6 +1399,7 @@ namespace System.Windows.Forms {
 
 						if (topHwnd.visible) {
 							InvalidateSubtree (topHwnd, new Rectangle (0, 0, topHwnd.width, topHwnd.height));
+							topInfo.NeedsPresent = true;
 						}
 						break;
 					}
@@ -1656,6 +1746,9 @@ namespace System.Windows.Forms {
 			if (TryDequeueMessage (out msg, remove)) {
 				return true;
 			}
+			if (TryGetNextPaintMessage (out msg)) {
+				return true;
+			}
 			FlushPresents ();
 			return false;
 		}
@@ -1671,6 +1764,10 @@ namespace System.Windows.Forms {
 					return true;
 				}
 
+				if (TryGetNextPaintMessage (out msg)) {
+					return true;
+				}
+
 				FlushPresents ();
 
 				if (Idle != null) {
@@ -1681,6 +1778,12 @@ namespace System.Windows.Forms {
 					if (msg.message == Msg.WM_QUIT) return false;
 					return true;
 				}
+
+				if (TryGetNextPaintMessage (out msg)) {
+					return true;
+				}
+
+				FlushPresents ();
 
 				if (quit_posted) {
 					msg.message = Msg.WM_QUIT;
@@ -1701,8 +1804,19 @@ namespace System.Windows.Forms {
 		{
 			IntPtr ret = NativeWindow.WndProc (msg.hwnd, msg.message, msg.wParam, msg.lParam);
 			if (msg.message == Msg.WM_PAINT || msg.message == Msg.WM_NCPAINT) {
-				lock (queue_lock) {
-					if (message_queue.Count == 0) FlushPresents ();
+				Hwnd h = Hwnd.ObjectFromHandle (msg.hwnd);
+				if (h != null) {
+					if (msg.message == Msg.WM_PAINT) h.expose_pending = false;
+					else h.nc_expose_pending = false;
+				}
+				// Present immediately once the toplevel has no more pending dirty children
+				WlWindowInfo topInfo = GetTopLevelInfo (h);
+				if (topInfo != null && topInfo.NeedsPresent) {
+					IntPtr dummyH;
+					Msg dummyM;
+					if (!FindNextPaintInSubtree (topInfo.Hwnd, out dummyH, out dummyM)) {
+						FlushPresents ();
+					}
 				}
 			}
 			return ret;

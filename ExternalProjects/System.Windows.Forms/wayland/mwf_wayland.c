@@ -63,6 +63,10 @@ struct MwfWlWindow {
 
     struct MwfWlShmBuf bufs[2];
     int current_buf;
+    void *canvas_data;
+    int canvas_w;
+    int canvas_h;
+    int canvas_stride;
 };
 
 struct MwfWlEglSubsurface {
@@ -914,6 +918,34 @@ int mwf_wl_poll_events(int timeout_ms, MwfWlEvent *out_events, int max_events) {
 
 /* ==================== Windows ==================== */
 
+static void canvas_ensure(MwfWlWindow *win, int w, int h) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (win->canvas_data && win->canvas_w == w && win->canvas_h == h) return;
+    int stride = w * 4;
+    size_t sz = (size_t)stride * (size_t)h;
+    void *new_data = malloc(sz);
+    if (!new_data) return;
+    /* Fill with default WinForms light background (#FFF5F5F5) so uninitialized areas aren't black */
+    uint32_t *px = (uint32_t *)new_data;
+    size_t count = (size_t)w * (size_t)h;
+    for (size_t i = 0; i < count; i++) px[i] = 0xFFF5F5F5u;
+    if (win->canvas_data) {
+        int copy_w = w < win->canvas_w ? w : win->canvas_w;
+        int copy_h = h < win->canvas_h ? h : win->canvas_h;
+        for (int row = 0; row < copy_h; row++) {
+            memcpy((uint8_t *)new_data + (size_t)row * (size_t)stride,
+                   (uint8_t *)win->canvas_data + (size_t)row * (size_t)win->canvas_stride,
+                   (size_t)copy_w * 4);
+        }
+        free(win->canvas_data);
+    }
+    win->canvas_data = new_data;
+    win->canvas_w = w;
+    win->canvas_h = h;
+    win->canvas_stride = stride;
+}
+
 static void xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t serial) {
     MwfWlWindow *win = (MwfWlWindow *)data;
     xdg_surface_ack_configure(xs, serial);
@@ -927,7 +959,7 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t s
     if (new_w != win->width || new_h != win->height) {
         win->width = new_w;
         win->height = new_h;
-        shm_buf_alloc(&win->bufs[win->current_buf], new_w, new_h);
+        canvas_ensure(win, new_w, new_h);
     }
 
     MwfWlEvent ev = {0};
@@ -1175,7 +1207,7 @@ MwfWlWindow *mwf_wl_window_create(
     win->has_decorations = has_decorations;
 
     win->surface = wl_compositor_create_surface(g_wl.compositor);
-    shm_buf_alloc(&win->bufs[0], width, height);
+    canvas_ensure(win, width, height);
 
     if (g_wl.window_count < MAX_WINDOWS) {
         g_wl.windows[g_wl.window_count++] = win;
@@ -1197,6 +1229,8 @@ void mwf_wl_window_destroy(MwfWlWindow *win) {
     destroy_xdg_role(win);
     shm_buf_destroy(&win->bufs[0]);
     shm_buf_destroy(&win->bufs[1]);
+    free(win->canvas_data);
+    win->canvas_data = NULL;
     if (win->surface) {
         wl_surface_destroy(win->surface);
         win->surface = NULL;
@@ -1211,9 +1245,6 @@ void mwf_wl_window_set_visible(MwfWlWindow *win, int visible) {
     if (visible && !win->visible) {
         win->visible = 1;
         create_xdg_role(win);
-        if (win->configured) {
-            mwf_wl_window_present(win, 0, 0, win->width, win->height);
-        }
     } else if (!visible && win->visible) {
         win->visible = 0;
         destroy_xdg_role(win);
@@ -1303,7 +1334,7 @@ void mwf_wl_window_resize(MwfWlWindow *win, int width, int height) {
     if (win->width == width && win->height == height) return;
     win->width = width;
     win->height = height;
-    shm_buf_alloc(&win->bufs[win->current_buf], width, height);
+    canvas_ensure(win, width, height);
     if (win->visible && win->is_popup && win->xdg_popup) {
         reposition_popup_if_visible(win);
     }
@@ -1323,30 +1354,34 @@ void mwf_wl_window_begin_resize(MwfWlWindow *win, uint32_t edges) {
 
 void *mwf_wl_window_get_buffer(MwfWlWindow *win, int *out_w, int *out_h, int *out_stride) {
     if (!win) return NULL;
-    struct MwfWlShmBuf *b = &win->bufs[win->current_buf];
-    if (!b->data || b->width != win->width || b->height != win->height) {
-        if (!shm_buf_alloc(b, win->width, win->height)) return NULL;
-    }
-    if (out_w) *out_w = b->width;
-    if (out_h) *out_h = b->height;
-    if (out_stride) *out_stride = b->stride;
-    return b->data;
+    canvas_ensure(win, win->width, win->height);
+    if (!win->canvas_data) return NULL;
+    if (out_w) *out_w = win->canvas_w;
+    if (out_h) *out_h = win->canvas_h;
+    if (out_stride) *out_stride = win->canvas_stride;
+    return win->canvas_data;
 }
 
 void mwf_wl_window_present(MwfWlWindow *win, int x, int y, int w, int h) {
     if (!win || !win->visible || !win->configured || !win->surface) return;
-    struct MwfWlShmBuf *b = &win->bufs[win->current_buf];
-    if (!b->buffer) return;
+    canvas_ensure(win, win->width, win->height);
+    if (!win->canvas_data) return;
 
-    if (w <= 0 || h <= 0) {
-        x = 0; y = 0; w = b->width; h = b->height;
-    }
+    /* Pick a free double-buffer slot so we never overwrite a wl_buffer owned by the compositor */
+    int idx = !win->bufs[0].busy ? 0 : (!win->bufs[1].busy ? 1 : (win->current_buf ^ 1));
+    struct MwfWlShmBuf *b = &win->bufs[idx];
+    if (!shm_buf_alloc(b, win->canvas_w, win->canvas_h)) return;
+    win->current_buf = idx;
 
+    memcpy(b->data, win->canvas_data, b->size);
+
+    /* Always damage full buffer on swap so compositor texture is guaranteed fresh */
+    (void)x; (void)y; (void)w; (void)h;
     if (win->xdg_surface) {
         xdg_surface_set_window_geometry(win->xdg_surface, 0, 0, b->width, b->height);
     }
     wl_surface_attach(win->surface, b->buffer, 0, 0);
-    wl_surface_damage_buffer(win->surface, x, y, w, h);
+    wl_surface_damage_buffer(win->surface, 0, 0, b->width, b->height);
     b->busy = 1;
     wl_surface_commit(win->surface);
     wl_display_flush(g_wl.display);
