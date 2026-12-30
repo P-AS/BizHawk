@@ -51,10 +51,11 @@ namespace BizHawk.Client.EmuHawk.CustomControls
 		{
 			if (_rotateString)
 			{
+				var gs = _graphics.Save();
 				_graphics.TranslateTransform(rect.X, rect.Y);
 				_graphics.RotateTransform(90);
 				_graphics.DrawString(str, _currentFont, _currentStringBrush, Point.Empty);
-				_graphics.ResetTransform();
+				_graphics.Restore(gs);
 			}
 			else
 			{

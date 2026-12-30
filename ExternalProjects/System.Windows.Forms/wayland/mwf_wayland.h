@@ -20,6 +20,7 @@ typedef enum {
     MWF_WL_EVENT_FOCUS_IN = 9,
     MWF_WL_EVENT_FOCUS_OUT = 10,
     MWF_WL_EVENT_POPUP_DONE = 11,
+    MWF_WL_EVENT_SCALE = 12,
 } MwfWlEventType;
 
 enum {
@@ -85,6 +86,7 @@ void mwf_wl_window_begin_resize(MwfWlWindow *win, uint32_t edges);
 void *mwf_wl_window_get_buffer(MwfWlWindow *win, int *out_w, int *out_h, int *out_stride);
 void mwf_wl_window_present(MwfWlWindow *win, int x, int y, int w, int h);
 int mwf_wl_window_get_size(MwfWlWindow *win, int *out_w, int *out_h);
+uint32_t mwf_wl_window_get_scale_120(MwfWlWindow *win);
 void mwf_wl_window_set_parent(MwfWlWindow *win, MwfWlWindow *parent_win);
 void mwf_wl_window_set_popup_pos(MwfWlWindow *win, MwfWlWindow *parent_win, int popup_x, int popup_y);
 
@@ -108,6 +110,7 @@ void *mwf_wl_egl_get_native_window(MwfWlEglSubsurface *sub);
 void mwf_wl_egl_update_bounds(uint64_t control_hwnd_id, int x, int y, int width, int height, int visible);
 void mwf_wl_egl_destroy(MwfWlEglSubsurface *sub);
 int mwf_wl_egl_find_toplevel(uint64_t control_hwnd_id, uint64_t *out_toplevel_id, int *out_x, int *out_y, int *out_w, int *out_h);
+int mwf_wl_egl_get_physical_size(uint64_t control_hwnd_id, int *out_w, int *out_h, uint32_t *out_scale_120);
 void mwf_wl_register_control_geometry(uint64_t control_hwnd_id, uint64_t toplevel_hwnd_id, int x, int y, int w, int h, int visible);
 void mwf_wl_unregister_control_geometry(uint64_t control_hwnd_id);
 

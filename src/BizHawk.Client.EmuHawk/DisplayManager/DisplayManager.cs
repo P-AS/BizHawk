@@ -70,14 +70,46 @@ namespace BizHawk.Client.EmuHawk
 
 		protected override void ActivateGraphicsControlContext() => _graphicsControl.Begin();
 
-		protected override Size GetGraphicsControlSize() => _graphicsControl.Size;
+		protected override Size GetGraphicsControlSize()
+		{
+			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
+				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
+				&& pw > 0 && ph > 0)
+			{
+				return new(pw, ph);
+			}
+
+			return _graphicsControl.Size;
+		}
 
 		public override Size GetPanelNativeSize() => _presentationPanel.NativeSize;
 
 		protected override unsafe int GetGraphicsControlDpi()
-			=> _getDpiForWindow == null ? DEFAULT_DPI : _getDpiForWindow(_graphicsControl.Handle);
+		{
+			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
+				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out _, out _, out var scale120) != 0
+				&& scale120 >= 60)
+			{
+				return (int)Math.Round(DEFAULT_DPI * scale120 / 120.0);
+			}
 
-		protected override Point GraphicsControlPointToClient(Point p) => _graphicsControl.PointToClient(p);
+			return _getDpiForWindow == null ? DEFAULT_DPI : _getDpiForWindow(_graphicsControl.Handle);
+		}
+
+		protected override Point GraphicsControlPointToClient(Point p)
+		{
+			var pt = _graphicsControl.PointToClient(p);
+			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
+				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
+				&& pw > 0 && ph > 0 && _graphicsControl.Width > 0 && _graphicsControl.Height > 0)
+			{
+				return new(
+					(int)Math.Round(pt.X * (double)pw / _graphicsControl.Width),
+					(int)Math.Round(pt.Y * (double)ph / _graphicsControl.Height));
+			}
+
+			return pt;
+		}
 
 		protected override void SwapBuffersOfGraphicsControl() => _graphicsControl.SwapBuffers();
 

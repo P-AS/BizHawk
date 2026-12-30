@@ -30,6 +30,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.ComponentModel;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms.Layout;
 using System.Collections.Generic;
 using System.ComponentModel.Design.Serialization;
@@ -996,17 +997,19 @@ namespace System.Windows.Forms
 				ToolStripItem tsi = displayed_items[i];
 				
 				if (tsi.Visible) {
+					GraphicsState gs = e.Graphics.Save ();
 					e.Graphics.TranslateTransform (tsi.Bounds.Left, tsi.Bounds.Top);
 					tsi.FireEvent (e, ToolStripItemEventType.Paint);
-					e.Graphics.ResetTransform ();
+					e.Graphics.Restore (gs);
 				}
 			}
 
 			// Paint the Overflow button if it's visible
 			if (this.overflow_button != null && this.overflow_button.Visible) {
+				GraphicsState gs = e.Graphics.Save ();
 				e.Graphics.TranslateTransform (this.overflow_button.Bounds.Left, this.overflow_button.Bounds.Top);
 				this.overflow_button.FireEvent (e, ToolStripItemEventType.Paint);
-				e.Graphics.ResetTransform ();
+				e.Graphics.Restore (gs);
 			}
 
 			Rectangle affected_bounds = new Rectangle (Point.Empty, this.Size);
@@ -1038,6 +1041,7 @@ namespace System.Windows.Forms
 			if (eh != null)
 				eh (this, e);
 
+			GraphicsState gs = e.Graphics.Save ();
 			if (!(this is MenuStrip)) {
 				if (this.orientation == Orientation.Horizontal)
 					e.Graphics.TranslateTransform (2, 0);
@@ -1046,7 +1050,7 @@ namespace System.Windows.Forms
 			}
 
 			this.Renderer.DrawGrip (new ToolStripGripRenderEventArgs (e.Graphics, this, this.GripRectangle, this.GripDisplayStyle, this.grip_style));
-			e.Graphics.ResetTransform ();
+			e.Graphics.Restore (gs);
 		}
 
 		protected virtual void OnRendererChanged (EventArgs e)

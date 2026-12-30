@@ -247,33 +247,39 @@ namespace System.Windows.Forms
 		{
 			if (e.TextDirection == ToolStripTextDirection.Vertical90) {
 				GraphicsState gs = e.Graphics.Save ();
-				PointF p = new PointF (e.Graphics.Transform.OffsetX, e.Graphics.Transform.OffsetY);
-				
-				e.Graphics.ResetTransform ();
-				e.Graphics.RotateTransform (90);
-				
-				RectangleF r = new RectangleF ((e.Item.Height - e.TextRectangle.Height) / 2, (e.TextRectangle.Width + p.X) * -1 - 18, e.TextRectangle.Height, e.TextRectangle.Width);
-				
-				StringFormat sf = new StringFormat ();
-				sf.Alignment = StringAlignment.Center;
-				
-				e.Graphics.DrawString (e.Text, e.TextFont, ThemeEngine.Current.ResPool.GetSolidBrush (e.TextColor), r, sf);
-				
+				using (Matrix cur = e.Graphics.Transform) {
+					float sx = cur.Elements[0] != 0 ? cur.Elements[0] : 1.0f;
+					float sy = cur.Elements[3] != 0 ? cur.Elements[3] : 1.0f;
+					PointF p = new PointF (cur.OffsetX / sx, cur.OffsetY / sy);
+					e.Graphics.ResetTransform ();
+					e.Graphics.ScaleTransform (sx, sy);
+					e.Graphics.RotateTransform (90);
+
+					RectangleF r = new RectangleF ((e.Item.Height - e.TextRectangle.Height) / 2, (e.TextRectangle.Width + p.X) * -1 - 18, e.TextRectangle.Height, e.TextRectangle.Width);
+
+					StringFormat sf = new StringFormat ();
+					sf.Alignment = StringAlignment.Center;
+
+					e.Graphics.DrawString (e.Text, e.TextFont, ThemeEngine.Current.ResPool.GetSolidBrush (e.TextColor), r, sf);
+				}
 				e.Graphics.Restore (gs);
 			} else if (e.TextDirection == ToolStripTextDirection.Vertical270) {
 				GraphicsState gs = e.Graphics.Save ();
-				PointF p = new PointF (e.Graphics.Transform.OffsetX, e.Graphics.Transform.OffsetY);
+				using (Matrix cur = e.Graphics.Transform) {
+					float sx = cur.Elements[0] != 0 ? cur.Elements[0] : 1.0f;
+					float sy = cur.Elements[3] != 0 ? cur.Elements[3] : 1.0f;
+					PointF p = new PointF (cur.OffsetX / sx, cur.OffsetY / sy);
+					e.Graphics.ResetTransform ();
+					e.Graphics.ScaleTransform (sx, sy);
+					e.Graphics.RotateTransform (270);
 
-				e.Graphics.ResetTransform ();
-				e.Graphics.RotateTransform (270);
+					RectangleF r = new RectangleF (-e.TextRectangle.Height - (e.Item.Height - e.TextRectangle.Height) / 2, (e.TextRectangle.Width + p.X) + 4, e.TextRectangle.Height, e.TextRectangle.Width);
 
-				RectangleF r = new RectangleF (-e.TextRectangle.Height - (e.Item.Height - e.TextRectangle.Height) / 2, (e.TextRectangle.Width + p.X) + 4, e.TextRectangle.Height, e.TextRectangle.Width);
+					StringFormat sf = new StringFormat ();
+					sf.Alignment = StringAlignment.Center;
 
-				StringFormat sf = new StringFormat ();
-				sf.Alignment = StringAlignment.Center;
-
-				e.Graphics.DrawString (e.Text, e.TextFont, ThemeEngine.Current.ResPool.GetSolidBrush (e.TextColor), r, sf);
-
+					e.Graphics.DrawString (e.Text, e.TextFont, ThemeEngine.Current.ResPool.GetSolidBrush (e.TextColor), r, sf);
+				}
 				e.Graphics.Restore (gs);
 			} else
 				TextRenderer.DrawText (e.Graphics, e.Text, e.TextFont, e.TextRectangle, e.TextColor, e.TextFormat);

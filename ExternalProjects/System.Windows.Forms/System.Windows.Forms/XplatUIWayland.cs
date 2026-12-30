@@ -29,6 +29,7 @@ namespace System.Windows.Forms {
 		private const int MWF_WL_EVENT_FOCUS_IN = 9;
 		private const int MWF_WL_EVENT_FOCUS_OUT = 10;
 		private const int MWF_WL_EVENT_POPUP_DONE = 11;
+		private const int MWF_WL_EVENT_SCALE = 12;
 
 		private const int MWF_WL_STATE_MAXIMIZED = 1 << 0;
 		private const int MWF_WL_STATE_FULLSCREEN = 1 << 1;
@@ -108,6 +109,9 @@ namespace System.Windows.Forms {
 		private static extern void mwf_wl_window_present (IntPtr win, int x, int y, int w, int h);
 
 		[DllImport (LIBWL, CallingConvention = CallingConvention.Cdecl)]
+		private static extern uint mwf_wl_window_get_scale_120 (IntPtr win);
+
+		[DllImport (LIBWL, CallingConvention = CallingConvention.Cdecl)]
 		private static extern void mwf_wl_window_set_parent (IntPtr win, IntPtr parent_win);
 
 		[DllImport (LIBWL, CallingConvention = CallingConvention.Cdecl)]
@@ -153,6 +157,15 @@ namespace System.Windows.Forms {
 			public Bitmap ShmBitmap;
 			public WlWindowInfo TopInfo;
 			public Rectangle TopDamageRect;
+		}
+
+		private sealed class WaylandOffscreenDrawable {
+			public IntPtr Handle;
+			public Bitmap Bitmap;
+			public int LogicalW;
+			public int LogicalH;
+			public float ScaleX;
+			public float ScaleY;
 		}
 		#endregion
 
@@ -1108,6 +1121,93 @@ namespace System.Windows.Forms {
 			FlushPresents ();
 		}
 
+		private void GetHandleScale (IntPtr handle, out float sx, out float sy)
+		{
+			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
+			WlWindowInfo topInfo = hwnd != null ? GetTopLevelInfo (hwnd) : null;
+			if (topInfo != null && topInfo.NativeWindow != IntPtr.Zero) {
+				uint s120 = mwf_wl_window_get_scale_120 (topInfo.NativeWindow);
+				float s = s120 >= 60 ? s120 / 120.0f : 1.0f;
+				sx = s;
+				sy = s;
+				return;
+			}
+			sx = 1.0f;
+			sy = 1.0f;
+		}
+
+		internal override void CreateOffscreenDrawable (IntPtr handle, int width, int height, out object offscreen_drawable)
+		{
+			if (width < 1) width = 1;
+			if (height < 1) height = 1;
+			float sx, sy;
+			GetHandleScale (handle, out sx, out sy);
+			int pw = Math.Max (1, (int) Math.Ceiling (width * sx));
+			int ph = Math.Max (1, (int) Math.Ceiling (height * sy));
+			offscreen_drawable = new WaylandOffscreenDrawable {
+				Handle = handle,
+				Bitmap = new Bitmap (pw, ph, PixelFormat.Format32bppPArgb),
+				LogicalW = width,
+				LogicalH = height,
+				ScaleX = (float) pw / width,
+				ScaleY = (float) ph / height,
+			};
+		}
+
+		internal override void DestroyOffscreenDrawable (object offscreen_drawable)
+		{
+			WaylandOffscreenDrawable d = offscreen_drawable as WaylandOffscreenDrawable;
+			if (d != null) {
+				if (d.Bitmap != null) {
+					d.Bitmap.Dispose ();
+					d.Bitmap = null;
+				}
+				return;
+			}
+			base.DestroyOffscreenDrawable (offscreen_drawable);
+		}
+
+		internal override Graphics GetOffscreenGraphics (object offscreen_drawable)
+		{
+			WaylandOffscreenDrawable d = offscreen_drawable as WaylandOffscreenDrawable;
+			if (d == null) return base.GetOffscreenGraphics (offscreen_drawable);
+			float sx, sy;
+			GetHandleScale (d.Handle, out sx, out sy);
+			int pw = Math.Max (1, (int) Math.Ceiling (d.LogicalW * sx));
+			int ph = Math.Max (1, (int) Math.Ceiling (d.LogicalH * sy));
+			if (d.Bitmap == null || d.Bitmap.Width != pw || d.Bitmap.Height != ph) {
+				if (d.Bitmap != null) d.Bitmap.Dispose ();
+				d.Bitmap = new Bitmap (pw, ph, PixelFormat.Format32bppPArgb);
+				d.ScaleX = (float) pw / d.LogicalW;
+				d.ScaleY = (float) ph / d.LogicalH;
+			}
+			Graphics g = Graphics.FromImage (d.Bitmap);
+			if (d.ScaleX != 1.0f || d.ScaleY != 1.0f) {
+				g.ScaleTransform (d.ScaleX, d.ScaleY);
+			}
+			return g;
+		}
+
+		internal override void BlitFromOffscreen (IntPtr dest_handle, Graphics dest_dc, object offscreen_drawable, Graphics offscreen_dc, Rectangle r)
+		{
+			WaylandOffscreenDrawable d = offscreen_drawable as WaylandOffscreenDrawable;
+			if (d == null || d.Bitmap == null) {
+				base.BlitFromOffscreen (dest_handle, dest_dc, offscreen_drawable, offscreen_dc, r);
+				return;
+			}
+			if (d.ScaleX == 1.0f && d.ScaleY == 1.0f) {
+				dest_dc.DrawImage (d.Bitmap, r, r, GraphicsUnit.Pixel);
+				return;
+			}
+			RectangleF src = new RectangleF (
+				r.X * d.ScaleX,
+				r.Y * d.ScaleY,
+				r.Width * d.ScaleX,
+				r.Height * d.ScaleY);
+			RectangleF dst = new RectangleF (r.X, r.Y, r.Width, r.Height);
+			dest_dc.DrawImage (d.Bitmap, dst, src, GraphicsUnit.Pixel);
+		}
+
 		internal override Graphics CreateGraphics (IntPtr handle)
 		{
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
@@ -1118,6 +1218,11 @@ namespace System.Windows.Forms {
 				if (bufPtr != IntPtr.Zero && bw > 0 && bh > 0) {
 					Bitmap bmp = new Bitmap (bw, bh, stride, PixelFormat.Format32bppPArgb, bufPtr);
 					Graphics g = Graphics.FromImage (bmp);
+					float sx = (topInfo.Hwnd != null && topInfo.Hwnd.width > 0) ? (float) bw / topInfo.Hwnd.width : 1.0f;
+					float sy = (topInfo.Hwnd != null && topInfo.Hwnd.height > 0) ? (float) bh / topInfo.Hwnd.height : 1.0f;
+					if (sx != 1.0f || sy != 1.0f) {
+						g.ScaleTransform (sx, sy);
+					}
 					Point off = GetOffsetInTopLevel (hwnd, true);
 					Rectangle clip = GetClipRectInTopLevel (hwnd, true);
 					if (!clip.IsEmpty) g.SetClip (clip);
@@ -1185,6 +1290,9 @@ namespace System.Windows.Forms {
 					shmBmp = new Bitmap (bw, bh, stride, PixelFormat.Format32bppPArgb, bufPtr);
 					g = Graphics.FromImage (shmBmp);
 
+					float sx = (topInfo.Hwnd != null && topInfo.Hwnd.width > 0) ? (float) bw / topInfo.Hwnd.width : 1.0f;
+					float sy = (topInfo.Hwnd != null && topInfo.Hwnd.height > 0) ? (float) bh / topInfo.Hwnd.height : 1.0f;
+
 					Point off = GetOffsetInTopLevel (hwnd, client);
 					Rectangle visClip = GetClipRectInTopLevel (hwnd, client);
 					Rectangle invTop = new Rectangle (off.X + paintClipLocal.X, off.Y + paintClipLocal.Y,
@@ -1192,6 +1300,9 @@ namespace System.Windows.Forms {
 					Rectangle finalClip = Rectangle.Intersect (visClip, invTop);
 					if (finalClip.IsEmpty) finalClip = visClip;
 
+					if (sx != 1.0f || sy != 1.0f) {
+						g.ScaleTransform (sx, sy);
+					}
 					g.SetClip (finalClip);
 					g.TranslateTransform (off.X, off.Y);
 					if (client && hwnd.user_clip != null) {
@@ -1421,6 +1532,14 @@ namespace System.Windows.Forms {
 								PostMessage (topHandle, Msg.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
 								SetVisible (topHandle, false, false);
 							}
+						}
+						break;
+					}
+
+					case MWF_WL_EVENT_SCALE: {
+						if (topHwnd != null && topInfo != null && topHwnd.visible) {
+							InvalidateSubtree (topHwnd, new Rectangle (0, 0, topHwnd.width, topHwnd.height));
+							topInfo.NeedsPresent = true;
 						}
 						break;
 					}

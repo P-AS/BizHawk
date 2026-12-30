@@ -32,16 +32,16 @@ else
 	NATIVE_DEST="$BIZROOT/Assets/dll"
 fi
 mkdir -p "$NATIVE_DEST"
-cp wayland/libmwf_wayland.so "$NATIVE_DEST/libmwf_wayland.so"
+install -m 755 wayland/libmwf_wayland.so "$NATIVE_DEST/libmwf_wayland.so"
 
 GAC_DEST="$BIZROOT/Dist/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
 mkdir -p "$GAC_DEST"
-cp build/System.Windows.Forms.dll "$GAC_DEST/System.Windows.Forms.dll"
+install -m 644 build/System.Windows.Forms.dll "$GAC_DEST/System.Windows.Forms.dll"
 
 if [ -d "$BIZROOT/output/dll" ]; then
-	cp wayland/libmwf_wayland.so "$BIZROOT/output/dll/libmwf_wayland.so"
+	install -m 755 wayland/libmwf_wayland.so "$BIZROOT/output/dll/libmwf_wayland.so"
 	OUT_GAC="$BIZROOT/output/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
 	mkdir -p "$OUT_GAC"
-	cp build/System.Windows.Forms.dll "$OUT_GAC/System.Windows.Forms.dll"
+	install -m 644 build/System.Windows.Forms.dll "$OUT_GAC/System.Windows.Forms.dll"
 fi
 echo "Installed System.Windows.Forms.dll (with native Wayland backend) and libmwf_wayland.so"

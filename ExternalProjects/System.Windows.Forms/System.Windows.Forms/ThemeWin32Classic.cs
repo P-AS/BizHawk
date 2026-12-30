@@ -840,14 +840,15 @@ namespace System.Windows.Forms
 				}
 			}
 			
-			dc.SetClip (new Rectangle(3, 3, width - 5, height - 5));
+			GraphicsState gs = dc.Save ();
+			dc.IntersectClip (new Rectangle(3, 3, width - 5, height - 5));
 
 			if (button.Enabled)
 				dc.DrawImage (i, image_x, image_y, image_width, image_height);
 			else
 				CPDrawImageDisabled (dc, i, image_x, image_y, ColorControl);
 
-			dc.ResetClip ();
+			dc.Restore (gs);
 		}
 		
 		protected virtual void ButtonBase_DrawFocus(ButtonBase button, Graphics dc)

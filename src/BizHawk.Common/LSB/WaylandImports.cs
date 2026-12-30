@@ -72,6 +72,13 @@ namespace BizHawk.Common
 			out int out_h);
 
 		[DllImport(LIBWL, CallingConvention = CallingConvention.Cdecl)]
+		public static extern int mwf_wl_egl_get_physical_size(
+			ulong control_hwnd_id,
+			out int out_w,
+			out int out_h,
+			out uint out_scale_120);
+
+		[DllImport(LIBWL, CallingConvention = CallingConvention.Cdecl)]
 		public static extern IntPtr mwf_wl_egl_create(
 			ulong toplevel_hwnd_id,
 			ulong control_hwnd_id,

@@ -519,10 +519,13 @@ namespace System.Windows.Forms
 				new VisualStyleRenderer (VisualStyleElement.Header.Item.Normal).DrawBackground (bitmap_g, bitmap_rectangle);
 			renderer.DrawBackground (bitmap_g, bitmap_rectangle);
 			bitmap_g.Dispose ();
-			g.Transform = new Matrix(0, 1, 1, 0, 0, 0);
+			GraphicsState gs = g.Save ();
+			using (Matrix m = new Matrix(0, 1, 1, 0, 0, 0)) {
+				g.MultiplyTransform (m);
+			}
 			g.DrawImage (bitmap, bounds.Y, bounds.X);
 			bitmap.Dispose ();
-			g.ResetTransform ();
+			g.Restore (gs);
 			return true;
 		}
 		public override bool DataGridViewRowHeaderCellDrawSelectionBackground (DataGridViewRowHeaderCell cell)

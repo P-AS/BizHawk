@@ -21,6 +21,8 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "relative-pointer-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
 
 #define EVENT_QUEUE_CAP 4096
 #define MAX_WINDOWS 256
@@ -40,6 +42,8 @@ struct MwfWlShmBuf {
 struct MwfWlWindow {
     uint64_t hwnd_id;
     struct wl_surface *surface;
+    struct wp_viewport *viewport;
+    struct wp_fractional_scale_v1 *fractional_scale;
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *xdg_toplevel;
     struct xdg_popup *xdg_popup;
@@ -51,6 +55,7 @@ struct MwfWlWindow {
     int configured;
     int width;
     int height;
+    uint32_t scale_120;
     int pending_width;
     int pending_height;
     int pending_states;
@@ -74,9 +79,12 @@ struct MwfWlEglSubsurface {
     uint64_t control_hwnd_id;
     MwfWlWindow *parent_win;
     struct wl_surface *surface;
+    struct wp_viewport *viewport;
     struct wl_subsurface *subsurface;
     struct wl_egl_window *egl_window;
     int x, y, w, h;
+    int phys_w, phys_h;
+    uint32_t scale_120;
     int visible;
 };
 
@@ -111,6 +119,9 @@ typedef struct {
     struct zwp_relative_pointer_v1 *rel_pointer;
     struct wp_cursor_shape_manager_v1 *cursor_shape_mgr;
     struct wp_cursor_shape_device_v1 *cursor_shape_dev;
+    struct wp_viewporter *viewporter;
+    struct wp_fractional_scale_manager_v1 *fractional_scale_mgr;
+    uint32_t default_scale_120;
 
     struct wl_cursor_theme *cursor_theme;
     struct wl_surface *cursor_surface;
@@ -641,7 +652,12 @@ static void output_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w,
     }
 }
 static void output_done(void *d, struct wl_output *o) { (void)d; (void)o; }
-static void output_scale(void *d, struct wl_output *o, int32_t f) { (void)d; (void)o; (void)f; }
+static void output_scale(void *d, struct wl_output *o, int32_t f) {
+    (void)d; (void)o;
+    if (f > 1 && g_wl.default_scale_120 <= 120) {
+        g_wl.default_scale_120 = (uint32_t)f * 120u;
+    }
+}
 static void output_name(void *d, struct wl_output *o, const char *n) { (void)d; (void)o; (void)n; }
 static void output_desc(void *d, struct wl_output *o, const char *desc) { (void)d; (void)o; (void)desc; }
 
@@ -767,6 +783,10 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
         g_wl.rel_pointer_mgr = wl_registry_bind(reg, name, &zwp_relative_pointer_manager_v1_interface, 1);
     } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0) {
         g_wl.cursor_shape_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
+    } else if (strcmp(iface, wp_viewporter_interface.name) == 0) {
+        g_wl.viewporter = wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
+    } else if (strcmp(iface, wp_fractional_scale_manager_v1_interface.name) == 0) {
+        g_wl.fractional_scale_mgr = wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1);
     }
 }
 
@@ -784,6 +804,7 @@ int mwf_wl_init(void) {
     memset(&g_wl, 0, sizeof(g_wl));
     g_wl.screen_w = 1920;
     g_wl.screen_h = 1080;
+    g_wl.default_scale_120 = 120;
     g_wl.wakeup_fd = -1;
 
     pthread_mutex_init(&g_wl.queue_lock, NULL);
@@ -863,8 +884,15 @@ void mwf_wl_wakeup(void) {
 }
 
 void mwf_wl_get_screen_size(int *out_w, int *out_h) {
-    if (out_w) *out_w = g_wl.screen_w > 0 ? g_wl.screen_w : 1920;
-    if (out_h) *out_h = g_wl.screen_h > 0 ? g_wl.screen_h : 1080;
+    int w = g_wl.screen_w > 0 ? g_wl.screen_w : 1920;
+    int h = g_wl.screen_h > 0 ? g_wl.screen_h : 1080;
+    uint32_t s = g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120;
+    if (s > 120) {
+        w = (int)(((int64_t)w * 120 + (int64_t)(s / 2)) / (int64_t)s);
+        h = (int)(((int64_t)h * 120 + (int64_t)(s / 2)) / (int64_t)s);
+    }
+    if (out_w) *out_w = w > 0 ? w : 1920;
+    if (out_h) *out_h = h > 0 ? h : 1080;
 }
 
 int mwf_wl_poll_events(int timeout_ms, MwfWlEvent *out_events, int max_events) {
@@ -918,6 +946,29 @@ int mwf_wl_poll_events(int timeout_ms, MwfWlEvent *out_events, int max_events) {
 
 /* ==================== Windows ==================== */
 
+static int scale_dim(int logical, uint32_t scale_120) {
+    if (logical < 1) logical = 1;
+    if (scale_120 < 60) scale_120 = 120;
+    if (g_wl.viewporter) {
+        int phys = (int)(((int64_t)logical * (int64_t)scale_120 + 60) / 120);
+        return phys < 1 ? 1 : phys;
+    } else {
+        int iscale = (int)((scale_120 + 60) / 120);
+        if (iscale < 1) iscale = 1;
+        return logical * iscale;
+    }
+}
+
+static void apply_subsurface_scale(MwfWlEglSubsurface *sub);
+
+static void update_subsurfaces_for_window(MwfWlWindow *win) {
+    for (int i = 0; i < g_wl.subsurface_count; i++) {
+        if (g_wl.subsurfaces[i]->parent_win == win) {
+            apply_subsurface_scale(g_wl.subsurfaces[i]);
+        }
+    }
+}
+
 static void canvas_ensure(MwfWlWindow *win, int w, int h) {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
@@ -959,7 +1010,7 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t s
     if (new_w != win->width || new_h != win->height) {
         win->width = new_w;
         win->height = new_h;
-        canvas_ensure(win, new_w, new_h);
+        canvas_ensure(win, scale_dim(new_w, win->scale_120), scale_dim(new_h, win->scale_120));
     }
 
     MwfWlEvent ev = {0};
@@ -1055,6 +1106,32 @@ static void decoration_configure(void *data, struct zxdg_toplevel_decoration_v1 
 
 static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
     .configure = decoration_configure,
+};
+
+static void fractional_scale_preferred_scale(void *data, struct wp_fractional_scale_v1 *fs, uint32_t scale) {
+    (void)fs;
+    MwfWlWindow *win = (MwfWlWindow *)data;
+    if (!win || scale == 0) return;
+    if (scale < 60) scale = 60;
+    if (!win->is_popup) {
+        g_wl.default_scale_120 = scale;
+    }
+    if (win->scale_120 == scale) return;
+    win->scale_120 = scale;
+    canvas_ensure(win, scale_dim(win->width, scale), scale_dim(win->height, scale));
+    update_subsurfaces_for_window(win);
+
+    MwfWlEvent ev = {0};
+    ev.type = MWF_WL_EVENT_SCALE;
+    ev.hwnd_id = win->hwnd_id;
+    ev.state = (int32_t)scale;
+    ev.x = win->width;
+    ev.y = win->height;
+    push_event(&ev);
+}
+
+static const struct wp_fractional_scale_v1_listener fractional_scale_listener = {
+    .preferred_scale = fractional_scale_preferred_scale,
 };
 
 static struct xdg_positioner *build_popup_positioner(MwfWlWindow *win) {
@@ -1205,9 +1282,20 @@ MwfWlWindow *mwf_wl_window_create(
     win->popup_x = popup_x;
     win->popup_y = popup_y;
     win->has_decorations = has_decorations;
+    win->scale_120 = (parent_win && parent_win->scale_120 >= 60)
+        ? parent_win->scale_120
+        : (g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120);
 
     win->surface = wl_compositor_create_surface(g_wl.compositor);
-    canvas_ensure(win, width, height);
+    if (g_wl.viewporter) {
+        win->viewport = wp_viewporter_get_viewport(g_wl.viewporter, win->surface);
+    }
+    if (g_wl.fractional_scale_mgr) {
+        win->fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(
+            g_wl.fractional_scale_mgr, win->surface);
+        wp_fractional_scale_v1_add_listener(win->fractional_scale, &fractional_scale_listener, win);
+    }
+    canvas_ensure(win, scale_dim(width, win->scale_120), scale_dim(height, win->scale_120));
 
     if (g_wl.window_count < MAX_WINDOWS) {
         g_wl.windows[g_wl.window_count++] = win;
@@ -1231,6 +1319,14 @@ void mwf_wl_window_destroy(MwfWlWindow *win) {
     shm_buf_destroy(&win->bufs[1]);
     free(win->canvas_data);
     win->canvas_data = NULL;
+    if (win->fractional_scale) {
+        wp_fractional_scale_v1_destroy(win->fractional_scale);
+        win->fractional_scale = NULL;
+    }
+    if (win->viewport) {
+        wp_viewport_destroy(win->viewport);
+        win->viewport = NULL;
+    }
     if (win->surface) {
         wl_surface_destroy(win->surface);
         win->surface = NULL;
@@ -1284,7 +1380,13 @@ void mwf_wl_window_set_popup_pos(MwfWlWindow *win, MwfWlWindow *parent_win, int 
     if (!win) return;
     int parent_changed = (parent_win && parent_win != win->parent_win);
     int pos_changed = (win->popup_x != popup_x || win->popup_y != popup_y);
-    if (parent_win) win->parent_win = parent_win;
+    if (parent_win) {
+        win->parent_win = parent_win;
+        if (parent_win->scale_120 >= 60 && win->scale_120 != parent_win->scale_120) {
+            win->scale_120 = parent_win->scale_120;
+            canvas_ensure(win, scale_dim(win->width, win->scale_120), scale_dim(win->height, win->scale_120));
+        }
+    }
     win->popup_x = popup_x;
     win->popup_y = popup_y;
     if (win->visible && win->is_popup) {
@@ -1334,7 +1436,7 @@ void mwf_wl_window_resize(MwfWlWindow *win, int width, int height) {
     if (win->width == width && win->height == height) return;
     win->width = width;
     win->height = height;
-    canvas_ensure(win, width, height);
+    canvas_ensure(win, scale_dim(width, win->scale_120), scale_dim(height, win->scale_120));
     if (win->visible && win->is_popup && win->xdg_popup) {
         reposition_popup_if_visible(win);
     }
@@ -1354,7 +1456,7 @@ void mwf_wl_window_begin_resize(MwfWlWindow *win, uint32_t edges) {
 
 void *mwf_wl_window_get_buffer(MwfWlWindow *win, int *out_w, int *out_h, int *out_stride) {
     if (!win) return NULL;
-    canvas_ensure(win, win->width, win->height);
+    canvas_ensure(win, scale_dim(win->width, win->scale_120), scale_dim(win->height, win->scale_120));
     if (!win->canvas_data) return NULL;
     if (out_w) *out_w = win->canvas_w;
     if (out_h) *out_h = win->canvas_h;
@@ -1364,7 +1466,7 @@ void *mwf_wl_window_get_buffer(MwfWlWindow *win, int *out_w, int *out_h, int *ou
 
 void mwf_wl_window_present(MwfWlWindow *win, int x, int y, int w, int h) {
     if (!win || !win->visible || !win->configured || !win->surface) return;
-    canvas_ensure(win, win->width, win->height);
+    canvas_ensure(win, scale_dim(win->width, win->scale_120), scale_dim(win->height, win->scale_120));
     if (!win->canvas_data) return;
 
     /* Pick a free double-buffer slot so we never overwrite a wl_buffer owned by the compositor */
@@ -1377,8 +1479,16 @@ void mwf_wl_window_present(MwfWlWindow *win, int x, int y, int w, int h) {
 
     /* Always damage full buffer on swap so compositor texture is guaranteed fresh */
     (void)x; (void)y; (void)w; (void)h;
+    if (win->viewport) {
+        wl_surface_set_buffer_scale(win->surface, 1);
+        wp_viewport_set_destination(win->viewport, win->width, win->height);
+    } else {
+        int iscale = (int)((win->scale_120 + 60) / 120);
+        if (iscale < 1) iscale = 1;
+        wl_surface_set_buffer_scale(win->surface, iscale);
+    }
     if (win->xdg_surface) {
-        xdg_surface_set_window_geometry(win->xdg_surface, 0, 0, b->width, b->height);
+        xdg_surface_set_window_geometry(win->xdg_surface, 0, 0, win->width, win->height);
     }
     wl_surface_attach(win->surface, b->buffer, 0, 0);
     wl_surface_damage_buffer(win->surface, 0, 0, b->width, b->height);
@@ -1392,6 +1502,11 @@ int mwf_wl_window_get_size(MwfWlWindow *win, int *out_w, int *out_h) {
     if (out_w) *out_w = win->width;
     if (out_h) *out_h = win->height;
     return 1;
+}
+
+uint32_t mwf_wl_window_get_scale_120(MwfWlWindow *win) {
+    if (!win) return g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120;
+    return win->scale_120 >= 60 ? win->scale_120 : 120;
 }
 
 /* ==================== Cursors & Clipboard ==================== */
@@ -1457,6 +1572,29 @@ int mwf_wl_clipboard_get_text(char *out_buf, int max_len) {
 
 /* ==================== Control Geometry & EGL Subsurface Bridge ==================== */
 
+static void apply_subsurface_scale(MwfWlEglSubsurface *sub) {
+    if (!sub || !sub->surface) return;
+    uint32_t s = (sub->parent_win && sub->parent_win->scale_120 >= 60)
+        ? sub->parent_win->scale_120
+        : (g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120);
+    sub->scale_120 = s;
+    int pw = scale_dim(sub->w, s);
+    int ph = scale_dim(sub->h, s);
+    if (sub->viewport) {
+        wl_surface_set_buffer_scale(sub->surface, 1);
+        wp_viewport_set_destination(sub->viewport, sub->w > 0 ? sub->w : 1, sub->h > 0 ? sub->h : 1);
+    } else {
+        int iscale = (int)((s + 60) / 120);
+        if (iscale < 1) iscale = 1;
+        wl_surface_set_buffer_scale(sub->surface, iscale);
+    }
+    if (sub->egl_window && (sub->phys_w != pw || sub->phys_h != ph)) {
+        sub->phys_w = pw;
+        sub->phys_h = ph;
+        wl_egl_window_resize(sub->egl_window, pw, ph, 0, 0);
+    }
+}
+
 static void attach_subsurface_to_parent(MwfWlEglSubsurface *sub, uint64_t toplevel_hwnd_id) {
     MwfWlWindow *parent = toplevel_hwnd_id ? find_window_by_hwnd(toplevel_hwnd_id) : NULL;
     if (sub->parent_win == parent && sub->subsurface != NULL) return;
@@ -1466,6 +1604,7 @@ static void attach_subsurface_to_parent(MwfWlEglSubsurface *sub, uint64_t toplev
     }
     sub->toplevel_hwnd_id = toplevel_hwnd_id;
     sub->parent_win = parent;
+    apply_subsurface_scale(sub);
     if (parent && parent->surface && g_wl.subcompositor && sub->surface) {
         sub->subsurface = wl_subcompositor_get_subsurface(g_wl.subcompositor, sub->surface, parent->surface);
         wl_subsurface_set_desync(sub->subsurface);
@@ -1547,6 +1686,35 @@ int mwf_wl_egl_find_toplevel(uint64_t control_hwnd_id, uint64_t *out_toplevel_id
     return 0;
 }
 
+int mwf_wl_egl_get_physical_size(uint64_t control_hwnd_id, int *out_w, int *out_h, uint32_t *out_scale_120) {
+    for (int i = 0; i < g_wl.subsurface_count; i++) {
+        MwfWlEglSubsurface *sub = g_wl.subsurfaces[i];
+        if (sub->control_hwnd_id == control_hwnd_id) {
+            uint32_t s = sub->scale_120 >= 60 ? sub->scale_120 : 120;
+            if (out_w) *out_w = sub->phys_w > 0 ? sub->phys_w : scale_dim(sub->w, s);
+            if (out_h) *out_h = sub->phys_h > 0 ? sub->phys_h : scale_dim(sub->h, s);
+            if (out_scale_120) *out_scale_120 = s;
+            return 1;
+        }
+    }
+    pthread_mutex_lock(&g_wl.geom_lock);
+    for (int i = 0; i < MAX_CTRL_GEOM; i++) {
+        if (g_wl.ctrl_geoms[i].in_use && g_wl.ctrl_geoms[i].control_hwnd_id == control_hwnd_id) {
+            MwfWlWindow *parent = find_window_by_hwnd(g_wl.ctrl_geoms[i].toplevel_hwnd_id);
+            uint32_t s = (parent && parent->scale_120 >= 60)
+                ? parent->scale_120
+                : (g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120);
+            if (out_w) *out_w = scale_dim(g_wl.ctrl_geoms[i].w, s);
+            if (out_h) *out_h = scale_dim(g_wl.ctrl_geoms[i].h, s);
+            if (out_scale_120) *out_scale_120 = s;
+            pthread_mutex_unlock(&g_wl.geom_lock);
+            return 1;
+        }
+    }
+    pthread_mutex_unlock(&g_wl.geom_lock);
+    return 0;
+}
+
 MwfWlEglSubsurface *mwf_wl_egl_create(
     uint64_t toplevel_hwnd_id,
     uint64_t control_hwnd_id,
@@ -1564,13 +1732,24 @@ MwfWlEglSubsurface *mwf_wl_egl_create(
     sub->h = height;
     sub->visible = 1;
 
+    MwfWlWindow *parent = toplevel_hwnd_id ? find_window_by_hwnd(toplevel_hwnd_id) : NULL;
+    sub->scale_120 = (parent && parent->scale_120 >= 60)
+        ? parent->scale_120
+        : (g_wl.default_scale_120 >= 60 ? g_wl.default_scale_120 : 120);
+    sub->phys_w = scale_dim(width, sub->scale_120);
+    sub->phys_h = scale_dim(height, sub->scale_120);
+
     sub->surface = wl_compositor_create_surface(g_wl.compositor);
+    if (g_wl.viewporter) {
+        sub->viewport = wp_viewporter_get_viewport(g_wl.viewporter, sub->surface);
+    }
     /* Empty input region so clicks pass through to parent WinForms window for hit-testing */
     struct wl_region *empty = wl_compositor_create_region(g_wl.compositor);
     wl_surface_set_input_region(sub->surface, empty);
     wl_region_destroy(empty);
 
-    sub->egl_window = wl_egl_window_create(sub->surface, width, height);
+    sub->egl_window = wl_egl_window_create(sub->surface, sub->phys_w, sub->phys_h);
+    apply_subsurface_scale(sub);
     attach_subsurface_to_parent(sub, toplevel_hwnd_id);
     wl_display_flush(g_wl.display);
 
@@ -1593,15 +1772,13 @@ void mwf_wl_egl_update_bounds(uint64_t control_hwnd_id, int x, int y, int width,
         if (sub->control_hwnd_id != control_hwnd_id) continue;
         sub->x = x;
         sub->y = y;
+        sub->w = width;
+        sub->h = height;
         sub->visible = visible;
         if (sub->subsurface) {
             wl_subsurface_set_position(sub->subsurface, x, y);
         }
-        if (sub->egl_window && (sub->w != width || sub->h != height)) {
-            sub->w = width;
-            sub->h = height;
-            wl_egl_window_resize(sub->egl_window, width, height, 0, 0);
-        }
+        apply_subsurface_scale(sub);
         if (!visible && sub->surface) {
             wl_surface_attach(sub->surface, NULL, 0, 0);
             wl_surface_commit(sub->surface);
@@ -1623,6 +1800,7 @@ void mwf_wl_egl_destroy(MwfWlEglSubsurface *sub) {
     }
     if (sub->egl_window) wl_egl_window_destroy(sub->egl_window);
     if (sub->subsurface) wl_subsurface_destroy(sub->subsurface);
+    if (sub->viewport) wp_viewport_destroy(sub->viewport);
     if (sub->surface) wl_surface_destroy(sub->surface);
     free(sub);
     if (g_wl.display) wl_display_flush(g_wl.display);
