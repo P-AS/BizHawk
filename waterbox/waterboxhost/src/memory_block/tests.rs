@@ -206,6 +206,23 @@ fn test_stack() -> TestResult {
 	}
 }
 
+/// Same as test_stack, but on a thread that starts out without an alternate signal stack.
+/// Rust gives its own threads one, but Mono on aarch64 does not, and without it the kernel has nowhere
+/// to put the signal frame when $rsp itself points to a write protected page.
+#[cfg(unix)]
+#[test]
+fn test_stack_no_host_altstack() {
+	std::thread::spawn(|| {
+		unsafe {
+			let mut ss: libc::stack_t = std::mem::zeroed();
+			ss.ss_flags = libc::SS_DISABLE;
+			ss.ss_size = libc::SIGSTKSZ;
+			assert_eq!(libc::sigaltstack(&ss, std::ptr::null_mut()), 0);
+		}
+		test_stack().unwrap();
+	}).join().unwrap();
+}
+
 /// regular dirt detection, but we're on a usermode stack that has not yet been guard tripped (windows)
 #[test]
 fn test_regular_fault_on_new_stack() -> TestResult {

@@ -205,6 +205,69 @@ impl Context {
 #[cfg(all(unix, target_arch = "x86_64"))]
 thread_local!(static TIB: Box<[usize; 4]> = Box::new([0usize; 4]));
 
+/// Alternate signal stacks for host threads that don't already have one.
+///
+/// Dirty page tracking write protects guest stacks (cothread stacks, in particular), so the first push to a clean
+/// stack page faults while sp itself points to unwritable memory.  The kernel can only deliver that SIGSEGV to
+/// tripguard's handler on an alternate stack; without one, it kills the process.
+/// Don't assume that the host runtime provides it: Mono does on x86_64, but not on aarch64.
+#[cfg(unix)]
+mod sigstack {
+	use libc::*;
+	use std::cell::RefCell;
+	use std::mem::zeroed;
+	use std::ptr::{null, null_mut};
+
+	/// Generous, because faults that aren't ours are forwarded to the host runtime's handler on this same stack
+	const SIZE: usize = 256 * 1024;
+
+	struct AltStack(*mut c_void);
+	impl AltStack {
+		unsafe fn install() -> AltStack {
+			let mem = mmap(null_mut(), SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+			assert!(mem != MAP_FAILED, "Failed to map alternate signal stack");
+			let mut ss: stack_t = zeroed();
+			ss.ss_sp = mem;
+			ss.ss_size = SIZE;
+			assert_eq!(sigaltstack(&ss, null_mut()), 0, "sigaltstack failed");
+			AltStack(mem)
+		}
+	}
+	impl Drop for AltStack {
+		fn drop(&mut self) {
+			unsafe {
+				// something else may have replaced our stack in the meantime; if so, leave that one alone
+				let mut current: stack_t = zeroed();
+				if sigaltstack(null(), &mut current) != 0 {
+					return
+				}
+				if current.ss_flags & SS_DISABLE == 0 && current.ss_sp == self.0 {
+					let mut ss: stack_t = zeroed();
+					ss.ss_flags = SS_DISABLE;
+					ss.ss_size = SIZE; // macOS validates this even when disabling
+					if sigaltstack(&ss, null_mut()) != 0 {
+						return
+					}
+				}
+				munmap(self.0, SIZE);
+			}
+		}
+	}
+
+	thread_local!(static ALT_STACK: RefCell<Option<AltStack>> = const { RefCell::new(None) });
+
+	/// Give the current thread an alternate signal stack, if it has none
+	pub fn ensure() {
+		unsafe {
+			let mut current: stack_t = zeroed();
+			assert_eq!(sigaltstack(null(), &mut current), 0, "sigaltstack failed");
+			if current.ss_flags & SS_DISABLE != 0 {
+				ALT_STACK.with(|s| *s.borrow_mut() = Some(AltStack::install()));
+			}
+		}
+	}
+}
+
 /// Prepares this host thread to be allowed to call guest code.  Noop if already called.
 /// Only needs to happen once per host thread
 pub fn prepare_thread() {
@@ -217,6 +280,9 @@ pub fn prepare_thread() {
 		assert_eq!(AARCH64_SLOTS.0.start, INTEROP_SLOT_ADDR);
 		assert_eq!(AARCH64_SLOTS.1.start, TP_SLOT_ADDR);
 	}
+
+	#[cfg(unix)]
+	sigstack::ensure();
 
 	// On x86_64:
 	// We stomp over [gs:0x18] and use it for our own mini-TLS to track the stack marshalling
