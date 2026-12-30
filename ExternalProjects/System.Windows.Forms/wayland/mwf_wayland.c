@@ -56,6 +56,8 @@ struct MwfWlWindow {
     int pending_states;
     int min_w, min_h, max_w, max_h;
     int popup_x, popup_y;
+    int actual_x, actual_y;
+    uint32_t reposition_token;
     MwfWlWindow *parent_win;
     char *title;
 
@@ -89,6 +91,7 @@ typedef struct {
     struct wl_subcompositor *subcompositor;
     struct wl_shm *shm;
     struct xdg_wm_base *wm_base;
+    uint32_t wm_base_version;
     struct wl_seat *seat;
     struct wl_pointer *pointer;
     struct wl_keyboard *keyboard;
@@ -742,7 +745,9 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(iface, wl_shm_interface.name) == 0) {
         g_wl.shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
-        g_wl.wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, version < 2 ? version : 2);
+        uint32_t bind_ver = version < 6 ? version : 6;
+        g_wl.wm_base_version = bind_ver;
+        g_wl.wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, bind_ver);
         xdg_wm_base_add_listener(g_wl.wm_base, &wm_base_listener, NULL);
     } else if (strcmp(iface, wl_seat_interface.name) == 0 && !g_wl.seat) {
         g_wl.seat = wl_registry_bind(reg, name, &wl_seat_interface, version < 7 ? version : 7);
@@ -931,6 +936,10 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs, uint32_t s
     ev.x = new_w;
     ev.y = new_h;
     ev.state = win->pending_states;
+    if (win->is_popup) {
+        ev.axis_v = win->actual_x;
+        ev.axis_h = win->actual_y;
+    }
     push_event(&ev);
 }
 
@@ -964,17 +973,29 @@ static void xdg_toplevel_close(void *data, struct xdg_toplevel *tl) {
     push_event(&ev);
 }
 
+static void xdg_toplevel_configure_bounds(void *d, struct xdg_toplevel *tl, int32_t w, int32_t h) {
+    (void)d; (void)tl; (void)w; (void)h;
+}
+
+static void xdg_toplevel_wm_capabilities(void *d, struct xdg_toplevel *tl, struct wl_array *caps) {
+    (void)d; (void)tl; (void)caps;
+}
+
 static const struct xdg_toplevel_listener xdg_toplevel_listener = {
     .configure = xdg_toplevel_configure,
     .close = xdg_toplevel_close,
+    .configure_bounds = xdg_toplevel_configure_bounds,
+    .wm_capabilities = xdg_toplevel_wm_capabilities,
 };
 
 static void xdg_popup_configure(void *data, struct xdg_popup *popup,
                                 int32_t x, int32_t y, int32_t w, int32_t h) {
-    (void)popup; (void)x; (void)y;
+    (void)popup;
     MwfWlWindow *win = (MwfWlWindow *)data;
-    win->pending_width = w;
-    win->pending_height = h;
+    win->actual_x = x;
+    win->actual_y = y;
+    if (w > 0) win->pending_width = w;
+    if (h > 0) win->pending_height = h;
 }
 
 static void xdg_popup_done(void *data, struct xdg_popup *popup) {
@@ -986,9 +1007,14 @@ static void xdg_popup_done(void *data, struct xdg_popup *popup) {
     push_event(&ev);
 }
 
+static void xdg_popup_repositioned(void *data, struct xdg_popup *popup, uint32_t token) {
+    (void)data; (void)popup; (void)token;
+}
+
 static const struct xdg_popup_listener xdg_popup_listener = {
     .configure = xdg_popup_configure,
     .popup_done = xdg_popup_done,
+    .repositioned = xdg_popup_repositioned,
 };
 
 static void decoration_configure(void *data, struct zxdg_toplevel_decoration_v1 *dec, uint32_t mode) {
@@ -999,23 +1025,59 @@ static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
     .configure = decoration_configure,
 };
 
+static struct xdg_positioner *build_popup_positioner(MwfWlWindow *win) {
+    struct xdg_positioner *pos = xdg_wm_base_create_positioner(g_wl.wm_base);
+    int w = win->width > 0 ? win->width : 1;
+    int h = win->height > 0 ? win->height : 1;
+    xdg_positioner_set_size(pos, w, h);
+    /* Keep anchor_rect strictly inside parent (0,0,1,1) and use offset for arbitrary popup_x/popup_y */
+    xdg_positioner_set_anchor_rect(pos, 0, 0, 1, 1);
+    xdg_positioner_set_offset(pos, win->popup_x, win->popup_y);
+    xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+    xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    xdg_positioner_set_constraint_adjustment(pos,
+        XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+        XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
+        XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X |
+        XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
+    if (g_wl.wm_base_version >= 3) {
+        xdg_positioner_set_reactive(pos);
+    }
+    return pos;
+}
+
+static MwfWlWindow *find_fallback_popup_parent(MwfWlWindow *self) {
+    if (g_wl.pointer_focus && g_wl.pointer_focus != self && g_wl.pointer_focus->xdg_surface) {
+        return g_wl.pointer_focus;
+    }
+    if (g_wl.keyboard_focus && g_wl.keyboard_focus != self && g_wl.keyboard_focus->xdg_surface) {
+        return g_wl.keyboard_focus;
+    }
+    for (int i = g_wl.window_count - 1; i >= 0; i--) {
+        MwfWlWindow *w = g_wl.windows[i];
+        if (w != self && !w->is_popup && w->xdg_surface) return w;
+    }
+    return NULL;
+}
+
 static void create_xdg_role(MwfWlWindow *win) {
     if (win->xdg_surface) return;
+
+    if (win->is_popup) {
+        if (!win->parent_win || win->parent_win == win || !win->parent_win->xdg_surface) {
+            win->parent_win = find_fallback_popup_parent(win);
+        }
+        /* Never turn a popup menu/tooltip into a separate xdg_toplevel window */
+        if (!win->parent_win || !win->parent_win->xdg_surface) {
+            return;
+        }
+    }
 
     win->xdg_surface = xdg_wm_base_get_xdg_surface(g_wl.wm_base, win->surface);
     xdg_surface_add_listener(win->xdg_surface, &xdg_surface_listener, win);
 
-    if (win->is_popup && win->parent_win && win->parent_win->xdg_surface) {
-        struct xdg_positioner *pos = xdg_wm_base_create_positioner(g_wl.wm_base);
-        xdg_positioner_set_size(pos, win->width > 0 ? win->width : 1, win->height > 0 ? win->height : 1);
-        xdg_positioner_set_anchor_rect(pos, win->popup_x, win->popup_y, 1, 1);
-        xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
-        xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-        xdg_positioner_set_constraint_adjustment(pos,
-            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
-            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X |
-            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
+    if (win->is_popup) {
+        struct xdg_positioner *pos = build_popup_positioner(win);
         win->xdg_popup = xdg_surface_get_popup(win->xdg_surface, win->parent_win->xdg_surface, pos);
         xdg_positioner_destroy(pos);
         xdg_popup_add_listener(win->xdg_popup, &xdg_popup_listener, win);
@@ -1054,6 +1116,16 @@ static void create_xdg_role(MwfWlWindow *win) {
 }
 
 static void destroy_xdg_role(MwfWlWindow *win) {
+    if (!win) return;
+    /* Destroy child popups first (LIFO) to satisfy xdg-shell popup stack ordering */
+    for (int i = 0; i < g_wl.window_count; i++) {
+        MwfWlWindow *child = g_wl.windows[i];
+        if (child != win && child->is_popup && child->parent_win == win && child->xdg_surface) {
+            child->visible = 0;
+            destroy_xdg_role(child);
+        }
+    }
+
     if (win->decoration) {
         zxdg_toplevel_decoration_v1_destroy(win->decoration);
         win->decoration = NULL;
@@ -1167,11 +1239,32 @@ void mwf_wl_window_set_parent(MwfWlWindow *win, MwfWlWindow *parent_win) {
     }
 }
 
+static void reposition_popup_if_visible(MwfWlWindow *win) {
+    if (!win || !win->is_popup || !win->xdg_popup || !g_wl.display) return;
+    if (g_wl.wm_base_version >= 3) {
+        struct xdg_positioner *pos = build_popup_positioner(win);
+        xdg_popup_reposition(win->xdg_popup, pos, ++win->reposition_token);
+        xdg_positioner_destroy(pos);
+        wl_display_flush(g_wl.display);
+    }
+}
+
 void mwf_wl_window_set_popup_pos(MwfWlWindow *win, MwfWlWindow *parent_win, int popup_x, int popup_y) {
     if (!win) return;
+    int parent_changed = (parent_win && parent_win != win->parent_win);
+    int pos_changed = (win->popup_x != popup_x || win->popup_y != popup_y);
     if (parent_win) win->parent_win = parent_win;
     win->popup_x = popup_x;
     win->popup_y = popup_y;
+    if (win->visible && win->is_popup) {
+        if (parent_changed && win->xdg_surface) {
+            destroy_xdg_role(win);
+            create_xdg_role(win);
+            if (win->configured) mwf_wl_window_present(win, 0, 0, win->width, win->height);
+        } else if (pos_changed && win->xdg_popup) {
+            reposition_popup_if_visible(win);
+        }
+    }
 }
 
 void mwf_wl_window_set_min_max(MwfWlWindow *win, int min_w, int min_h, int max_w, int max_h) {
@@ -1211,6 +1304,9 @@ void mwf_wl_window_resize(MwfWlWindow *win, int width, int height) {
     win->width = width;
     win->height = height;
     shm_buf_alloc(&win->bufs[win->current_buf], width, height);
+    if (win->visible && win->is_popup && win->xdg_popup) {
+        reposition_popup_if_visible(win);
+    }
 }
 
 void mwf_wl_window_begin_move(MwfWlWindow *win) {
@@ -1246,7 +1342,9 @@ void mwf_wl_window_present(MwfWlWindow *win, int x, int y, int w, int h) {
         x = 0; y = 0; w = b->width; h = b->height;
     }
 
-    /* Set opaque region only when no EGL subsurfaces need transparency? Actually parent is opaque! */
+    if (win->xdg_surface) {
+        xdg_surface_set_window_geometry(win->xdg_surface, 0, 0, b->width, b->height);
+    }
     wl_surface_attach(win->surface, b->buffer, 0, 0);
     wl_surface_damage_buffer(win->surface, x, y, w, h);
     b->busy = 1;

@@ -139,6 +139,7 @@ namespace System.Windows.Forms {
 			public IntPtr NativeWindow;
 			public Hwnd Hwnd;
 			public bool IsPopup;
+			public WlWindowInfo PopupParent;
 			public FormWindowState WindowState = FormWindowState.Normal;
 			public string Title = String.Empty;
 			public bool NeedsPresent;
@@ -462,6 +463,59 @@ namespace System.Windows.Forms {
 		#endregion
 
 		#region Window Management
+		private WlWindowInfo ResolvePopupParent (Hwnd hwnd, WlWindowInfo selfInfo)
+		{
+			if (hwnd == null) return null;
+
+			// 1. For ToolStripDropDown (menus & nested submenus), follow OwnerItem -> Parent (either MenuStrip's Form or parent ToolStripDropDown)
+			Control ctrl = Control.FromHandle (hwnd.Handle);
+			ToolStripDropDown dd = ctrl as ToolStripDropDown;
+			if (dd != null && dd.OwnerItem != null) {
+				Control ownerCtrl = dd.OwnerItem.Parent ?? dd.OwnerItem.Owner;
+				if (ownerCtrl != null && ownerCtrl.IsHandleCreated) {
+					Hwnd ownerHwnd = Hwnd.ObjectFromHandle (ownerCtrl.Handle);
+					WlWindowInfo ownerTop = GetTopLevelInfo (ownerHwnd);
+					if (ownerTop != null && ownerTop != selfInfo && ownerTop.Hwnd != null && ownerTop.Hwnd.visible) {
+						return ownerTop;
+					}
+				}
+			}
+
+			// 2. Explicit owner window
+			if (hwnd.owner != null) {
+				WlWindowInfo ownerTop = GetTopLevelInfo (hwnd.owner);
+				if (ownerTop != null && ownerTop != selfInfo && ownerTop.Hwnd != null && ownerTop.Hwnd.visible) {
+					return ownerTop;
+				}
+			}
+
+			// 3. Currently pointer-focused surface (e.g., parent popup menu during hover)
+			if (pointer_toplevel_hwnd != IntPtr.Zero) {
+				WlWindowInfo ptrInfo;
+				if (toplevels.TryGetValue (pointer_toplevel_hwnd, out ptrInfo) && ptrInfo != selfInfo && ptrInfo.Hwnd != null && ptrInfo.Hwnd.visible) {
+					return ptrInfo;
+				}
+			}
+
+			// 4. Active toplevel window
+			if (active_window != IntPtr.Zero) {
+				Hwnd act = Hwnd.ObjectFromHandle (active_window);
+				WlWindowInfo actTop = GetTopLevelInfo (act);
+				if (actTop != null && actTop != selfInfo && actTop.Hwnd != null && actTop.Hwnd.visible) {
+					return actTop;
+				}
+			}
+
+			// 5. Fallback: any visible non-popup toplevel
+			foreach (WlWindowInfo cand in toplevels.Values) {
+				if (cand != selfInfo && !cand.IsPopup && cand.Hwnd != null && cand.Hwnd.visible) {
+					return cand;
+				}
+			}
+
+			return null;
+		}
+
 		internal override IntPtr CreateWindow (CreateParams cp)
 		{
 			Hwnd hwnd = new Hwnd ();
@@ -500,29 +554,21 @@ namespace System.Windows.Forms {
 			hwnd.Parent = parent;
 
 			if (!isChild) {
-				bool isPopup = StyleSet (cp.Style, WindowStyles.WS_POPUP) && !StyleSet (cp.Style, WindowStyles.WS_CAPTION);
+				bool isPopup = (cp.control is ToolStripDropDown)
+					|| (StyleSet (cp.Style, WindowStyles.WS_POPUP) && !StyleSet (cp.Style, WindowStyles.WS_CAPTION));
 				bool hasDecorations = StyleSet (cp.Style, WindowStyles.WS_CAPTION) && !isPopup;
 
 				WlWindowInfo parentTopInfo = null;
 				int popupX = 0, popupY = 0;
 
-				if (cp.Parent != IntPtr.Zero) {
+				if (isPopup) {
+					parentTopInfo = ResolvePopupParent (hwnd, null);
+					if (parentTopInfo != null) {
+						popupX = x - parentTopInfo.Hwnd.x;
+						popupY = y - parentTopInfo.Hwnd.y;
+					}
+				} else if (cp.Parent != IntPtr.Zero) {
 					parentTopInfo = GetTopLevelInfo (parent);
-				}
-				if (parentTopInfo == null && pointer_toplevel_hwnd != IntPtr.Zero) {
-					toplevels.TryGetValue (pointer_toplevel_hwnd, out parentTopInfo);
-				}
-				if (parentTopInfo == null && active_window != IntPtr.Zero) {
-					Hwnd act = Hwnd.ObjectFromHandle (active_window);
-					if (act != null) parentTopInfo = GetTopLevelInfo (act);
-				}
-				if (isPopup && parentTopInfo != null) {
-					popupX = x - parentTopInfo.Hwnd.x;
-					popupY = y - parentTopInfo.Hwnd.y;
-					if (popupX < 0) popupX = 0;
-					if (popupY < 0) popupY = 0;
-				} else if (isPopup && parentTopInfo == null) {
-					isPopup = false;
 				}
 
 				IntPtr nativeWin = mwf_wl_window_create (
@@ -537,6 +583,7 @@ namespace System.Windows.Forms {
 					NativeWindow = nativeWin,
 					Hwnd = hwnd,
 					IsPopup = isPopup,
+					PopupParent = isPopup ? parentTopInfo : null,
 					Title = cp.Caption ?? String.Empty,
 				};
 				if (!String.IsNullOrEmpty (cp.Caption)) {
@@ -612,21 +659,19 @@ namespace System.Windows.Forms {
 			WlWindowInfo info;
 			if (toplevels.TryGetValue (handle, out info)) {
 				if (visible && info.IsPopup) {
-					WlWindowInfo parentTopInfo = null;
-					if (pointer_toplevel_hwnd != IntPtr.Zero) toplevels.TryGetValue (pointer_toplevel_hwnd, out parentTopInfo);
-					if (parentTopInfo == null && active_window != IntPtr.Zero) {
-						Hwnd act = Hwnd.ObjectFromHandle (active_window);
-						if (act != null) parentTopInfo = GetTopLevelInfo (act);
-					}
-					if (parentTopInfo != null && parentTopInfo != info) {
+					WlWindowInfo parentTopInfo = ResolvePopupParent (hwnd, info);
+					info.PopupParent = parentTopInfo;
+					if (parentTopInfo != null) {
 						int px = hwnd.x - parentTopInfo.Hwnd.x;
 						int py = hwnd.y - parentTopInfo.Hwnd.y;
 						mwf_wl_window_set_popup_pos (info.NativeWindow, parentTopInfo.NativeWindow, px, py);
 					}
+				} else if (!visible && info.IsPopup) {
+					info.PopupParent = null;
 				}
 				mwf_wl_window_set_visible (info.NativeWindow, visible ? 1 : 0);
 				if (visible) {
-					if (activate || !info.IsPopup) {
+					if (!info.IsPopup) {
 						IntPtr prev = active_window;
 						active_window = handle;
 						if (prev != IntPtr.Zero && prev != handle) {
@@ -723,6 +768,13 @@ namespace System.Windows.Forms {
 
 			WlWindowInfo info;
 			if (toplevels.TryGetValue (handle, out info)) {
+				if (info.IsPopup && moved) {
+					WlWindowInfo p = info.PopupParent ?? ResolvePopupParent (hwnd, info);
+					if (p != null) {
+						info.PopupParent = p;
+						mwf_wl_window_set_popup_pos (info.NativeWindow, p.NativeWindow, x - p.Hwnd.x, y - p.Hwnd.y);
+					}
+				}
 				if (resized && width > 0 && height > 0) {
 					mwf_wl_window_resize (info.NativeWindow, width, height);
 				}
@@ -1239,6 +1291,10 @@ namespace System.Windows.Forms {
 
 						int newW = Math.Max (1, ev.x);
 						int newH = Math.Max (1, ev.y);
+						if (topInfo.IsPopup && topInfo.PopupParent != null && topInfo.PopupParent.Hwnd != null) {
+							topHwnd.x = topInfo.PopupParent.Hwnd.x + ev.axis_v;
+							topHwnd.y = topInfo.PopupParent.Hwnd.y + ev.axis_h;
+						}
 						if (newW != topHwnd.width || newH != topHwnd.height) {
 							topHwnd.width = newW;
 							topHwnd.height = newH;
@@ -1267,8 +1323,14 @@ namespace System.Windows.Forms {
 
 					case MWF_WL_EVENT_POPUP_DONE: {
 						if (topHwnd != null) {
-							PostMessage (topHandle, Msg.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
-							SetVisible (topHandle, false, false);
+							Control pctrl = Control.FromHandle (topHandle);
+							ToolStripDropDown pdd = pctrl as ToolStripDropDown;
+							if (pdd != null && pdd.Visible) {
+								pdd.Close (ToolStripDropDownCloseReason.AppClicked);
+							} else {
+								PostMessage (topHandle, Msg.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+								SetVisible (topHandle, false, false);
+							}
 						}
 						break;
 					}
@@ -1657,6 +1719,36 @@ namespace System.Windows.Forms {
 						PostQuitMessage (msg.wParam.ToInt32 ());
 						break;
 					}
+					Message m = Message.Create (msg.hwnd, (int) msg.message, msg.wParam, msg.lParam);
+					if (Application.FilterMessage (ref m)) {
+						continue;
+					}
+
+					// Mirror Application.RunLoop keyboard/click handling for open ToolStripDropDown menus
+					if (Application.KeyboardCapture != null) {
+						if (msg.message == Msg.WM_KEYDOWN || msg.message == Msg.WM_SYSKEYDOWN ||
+						    msg.message == Msg.WM_KEYUP || msg.message == Msg.WM_SYSKEYUP ||
+						    msg.message == Msg.WM_CHAR || msg.message == Msg.WM_SYSCHAR) {
+							m.HWnd = Application.KeyboardCapture.Handle;
+							if (Application.KeyboardCapture.PreProcessControlMessageInternal (ref m) == PreProcessControlState.MessageProcessed) {
+								continue;
+							}
+						} else if (msg.message == Msg.WM_LBUTTONDOWN || msg.message == Msg.WM_RBUTTONDOWN || msg.message == Msg.WM_MBUTTONDOWN) {
+							Control c2 = Control.FromHandle (msg.hwnd);
+							if (c2 == null) {
+								ToolStripManager.FireAppClicked ();
+							} else if (!Control.IsChild (Application.KeyboardCapture.Handle, msg.hwnd)) {
+								Point c2_point = c2.PointToScreen (new Point (
+									(int) (short) (m.LParam.ToInt32 () & 0xffff),
+									(int) (short) (m.LParam.ToInt32 () >> 16)));
+								while (Application.KeyboardCapture != null &&
+								       !Application.KeyboardCapture.ClientRectangle.Contains (Application.KeyboardCapture.PointToClient (c2_point))) {
+									Application.KeyboardCapture.Dismiss ();
+								}
+							}
+						}
+					}
+
 					TranslateMessage (ref msg);
 					DispatchMessage (ref msg);
 				}
