@@ -93,10 +93,12 @@ MemoryDomainFunctions(APU, APU_PeekRAM, APU_PokeRAM);
 
 namespace MDFN_IEN_SNES_FAUST
 {
+#ifdef ARCH_X86
 	namespace SA1CPU
 	{
 		extern CPU_Misc CPUM;
 	}
+#endif
 	extern unsigned ppu_renderer;
 }
 
@@ -167,6 +169,7 @@ ECL_EXPORT void GetMemoryAreas(MemoryArea* m)
 	m[i].Flags = MEMORYAREA_FLAGS_WRITABLE | MEMORYAREA_FLAGS_WORDSIZE1 | MEMORYAREA_FLAGS_FUNCTIONHOOK;
 	i++;
 
+#ifdef ARCH_X86
 	if (SA1CPU::CPUM.ReadFuncs[0])
 	{
 		m[i].Data = SA1CPU::CPUM.IRAM;
@@ -175,6 +178,7 @@ ECL_EXPORT void GetMemoryAreas(MemoryArea* m)
 		m[i].Flags = MEMORYAREA_FLAGS_WRITABLE | MEMORYAREA_FLAGS_WORDSIZE2;
 		i++;
 	}
+#endif
 
 	// TODO: "System Bus"
 }

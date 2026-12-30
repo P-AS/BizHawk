@@ -47,6 +47,19 @@ impl ElfLoader {
 		layout: &WbxSysLayout,
 		b: &mut MemoryBlock
 	) -> anyhow::Result<ElfLoader> {
+		#[cfg(target_arch = "x86_64")]
+		const EXPECTED_MACHINE: u16 = goblin::elf::header::EM_X86_64;
+		#[cfg(target_arch = "aarch64")]
+		const EXPECTED_MACHINE: u16 = goblin::elf::header::EM_AARCH64;
+		if wbx.header.e_machine != EXPECTED_MACHINE {
+			return Err(anyhow!(
+				"ELF `{}` has architecture e_machine={} (expected {} for this host)",
+				module_name,
+				wbx.header.e_machine,
+				EXPECTED_MACHINE
+			));
+		}
+
 		println!("Mouting `{}` @{:x}", module_name, layout.elf.start);
 		println!("  Sections:");
 

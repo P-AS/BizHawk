@@ -1,4 +1,6 @@
 // These are mostly unrelated to Waterbox, and are only here because I was too lazy to put them elsewhere.
+// Only needed on x86_64 where Windows MS-ABI differs from SysV64 ABI.
+#![cfg(target_arch = "x86_64")]
 
 use std::arch::asm;
 

@@ -11,7 +11,7 @@ pub struct PageBlock {
 impl PageBlock {
 	pub fn new() -> PageBlock {
 		unsafe {
-			let addr = pal::map_anon(AddressRange { start: 0, size: PAGESIZE }, Protection::RW).unwrap();
+			let addr = pal::map_anon(AddressRange { start: 0, size: host_align_up(PAGESIZE) }, Protection::RW).unwrap();
 			PageBlock {
 				ptr: NonNull::new_unchecked(addr.start as *mut u8),
 			}
@@ -39,7 +39,7 @@ impl PageBlock {
 impl Drop for PageBlock {
 	fn drop(&mut self) {
 		unsafe {
-			pal::unmap_anon(AddressRange { start: self.ptr.as_ptr() as usize, size: PAGESIZE }).unwrap();
+			pal::unmap_anon(AddressRange { start: self.ptr.as_ptr() as usize, size: host_align_up(PAGESIZE) }).unwrap();
 		}
 	}
 }

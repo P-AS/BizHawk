@@ -1,18 +1,56 @@
 #![crate_type = "cdylib"]
 
-#![feature(try_trait_v2)]
-#![feature(never_type)]
-#![feature(core_intrinsics)]
-
 #![allow(dead_code)]
 
 use std::io::{Read, Write};
 use anyhow::anyhow;
+use lazy_static::lazy_static;
 use syscall_defs::{SyscallReturn};
 
+/// Logical guest page size (fixed at 4 KiB for deterministic guest ABI & savestates across all hosts)
 const PAGESIZE: usize = 0x1000;
 const PAGEMASK: usize = 0xfff;
 const PAGESHIFT: i32 = 12;
+
+lazy_static! {
+	static ref HOST_PAGESIZE: usize = {
+		let ps = page_size::get();
+		assert!(ps >= PAGESIZE && ps.is_power_of_two(), "Unsupported host page size: {}", ps);
+		ps
+	};
+}
+
+#[inline]
+pub(crate) fn host_page_size() -> usize {
+	*HOST_PAGESIZE
+}
+
+#[inline]
+pub(crate) fn group_pages() -> usize {
+	host_page_size() >> PAGESHIFT
+}
+
+#[inline]
+pub(crate) fn host_align_down(p: usize) -> usize {
+	let mask = host_page_size() - 1;
+	p & !mask
+}
+
+#[inline]
+pub(crate) fn host_align_up(p: usize) -> usize {
+	let mask = host_page_size() - 1;
+	((p.wrapping_sub(1)) | mask).wrapping_add(1)
+}
+
+#[inline]
+pub(crate) fn breakpoint() {
+	unsafe {
+		#[cfg(target_arch = "x86_64")]
+		std::arch::asm!("int3");
+		#[cfg(target_arch = "aarch64")]
+		std::arch::asm!("brk #0");
+	}
+}
 
 mod memory_block;
 mod syscall_defs;
@@ -116,6 +154,8 @@ static mut ALWAYS_EVICT_BLOCKS: bool = true;
 mod tests {
 	#[test]
 	fn test_pagesize() {
-		assert_eq!(crate::PAGESIZE, page_size::get());
+		let ps = page_size::get();
+		assert!(ps >= crate::PAGESIZE && ps.is_power_of_two());
+		assert_eq!(crate::host_page_size(), ps);
 	}
 }

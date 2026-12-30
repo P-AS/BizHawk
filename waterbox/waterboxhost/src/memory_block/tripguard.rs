@@ -52,18 +52,29 @@ unsafe fn trip(addr: usize) -> TripResult {
 			Some(x) => &mut *x.0,
 			None => return TripResult::NotHandled,
 		};
-	let page_start_addr = addr & !PAGEMASK;
-	let page = &mut memory_block.pages[(addr - memory_block.addr.start) >> PAGESHIFT];
-	if !page.status.writable() {
-		std::intrinsics::breakpoint();
+	let pi = (addr - memory_block.addr.start) >> PAGESHIFT;
+	if !memory_block.pages[pi].status.writable() {
+		crate::breakpoint();
 		return TripResult::NotHandled
 	}
-	page.maybe_snapshot(page_start_addr);
-	page.dirty = true;
-	match pal::protect(AddressRange { start: page_start_addr, size: PAGESIZE }, page.native_prot()) {
+	// On hosts with page size > 4 KiB (e.g., 16 KiB on Apple Silicon / Asahi Linux),
+	// making the host page writable releases dirty tracking for every logically-writable
+	// clean page sharing that host page, so snapshot and mark dirty all of them now.
+	let n = group_pages();
+	let first = pi & !(n - 1);
+	let end = std::cmp::min(first + n, memory_block.pages.len());
+	for qi in first..end {
+		let p = &mut memory_block.pages[qi];
+		if p.status.writable() && !p.dirty {
+			let maddr = memory_block.mirror.start + (qi << PAGESHIFT);
+			p.maybe_snapshot(maddr);
+			p.dirty = true;
+		}
+	}
+	match memory_block.refresh_group_protection(pi) {
 		Ok(()) => TripResult::Handled,
 		_ => {
-			std::intrinsics::breakpoint();
+			crate::breakpoint();
 			std::process::abort();
 		}
 	}
@@ -122,12 +133,71 @@ mod trip_pal {
 	type SaSigaction = unsafe extern "C" fn(i32, *const siginfo_t, *const ucontext_t) -> ();
 	static mut SA_OLD: Option<Box<sigaction>> = None;
 
+	#[cfg(target_arch = "x86_64")]
+	unsafe fn is_write_fault(ucontext: *const ucontext_t) -> bool {
+		(*ucontext).uc_mcontext.gregs[REG_ERR as usize] & 2 != 0
+	}
+
+	#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+	unsafe fn is_write_fault(ucontext: *const ucontext_t) -> bool {
+		// Linux aarch64 places ESR_EL1 inside uc_mcontext.__reserved as an esr_context record
+		// with magic 0x45535201 (ESR_MAGIC). Data abort EC is 0x24 or 0x25; WnR (write) is bit 6.
+		// libc::mcontext_t marks __reserved private, so mirror the stable Linux ABI layout here.
+		#[repr(C, align(16))]
+		struct LinuxA64Mcontext {
+			fault_address: u64,
+			regs: [u64; 31],
+			sp: u64,
+			pc: u64,
+			pstate: u64,
+			_pad: u64,
+			reserved: [u8; 4096],
+		}
+		const _: () = assert!(std::mem::size_of::<LinuxA64Mcontext>() == std::mem::size_of::<mcontext_t>());
+
+		#[repr(C)]
+		struct A64Ctx {
+			magic: u32,
+			size: u32,
+		}
+		const ESR_MAGIC: u32 = 0x45535201;
+		let mc = &*(&(*ucontext).uc_mcontext as *const mcontext_t as *const LinuxA64Mcontext);
+		let base = mc.reserved.as_ptr();
+		let total = mc.reserved.len();
+		let mut off = 0usize;
+		while off + std::mem::size_of::<A64Ctx>() <= total {
+			let hdr = &*(base.add(off) as *const A64Ctx);
+			if hdr.magic == 0 || hdr.size == 0 {
+				break;
+			}
+			if hdr.magic == ESR_MAGIC && off + std::mem::size_of::<A64Ctx>() + 8 <= total {
+				let mut esr = 0u64;
+				std::ptr::copy_nonoverlapping(
+					base.add(off + std::mem::size_of::<A64Ctx>()),
+					&mut esr as *mut u64 as *mut u8,
+					8,
+				);
+				let ec = ((esr >> 26) & 0x3f) as u32;
+				return (ec == 0x24 || ec == 0x25) && (esr & (1u64 << 6)) != 0;
+			}
+			off += hdr.size as usize;
+		}
+		false
+	}
+
+	#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+	unsafe fn is_write_fault(ucontext: *const ucontext_t) -> bool {
+		let esr = (*(*ucontext).uc_mcontext).__es.__esr;
+		let ec = (esr >> 26) & 0x3f;
+		(ec == 0x24 || ec == 0x25) && (esr & (1u32 << 6)) != 0
+	}
+
 	pub fn initialize() {
 		use std::mem::{transmute, zeroed};
 
 		unsafe extern "C" fn handler(sig: i32, info: *const siginfo_t, ucontext: *const ucontext_t) {
 			let fault_address = (*info).si_addr() as usize;
-			let write = (*ucontext).uc_mcontext.gregs[REG_ERR as usize] & 2 != 0;
+			let write = is_write_fault(ucontext);
 			let rethrow = !write || match trip(fault_address) {
 				TripResult::NotHandled => true,
 				_ => false
@@ -142,24 +212,12 @@ mod trip_pal {
 			}
 		}
 		unsafe {
-			// TODO: sigaltstack is per thread, so this won't work
-			// At the same time, one seems to be set up automatically on each thread, so this isn't needed.
-			// let ss = stack_t {
-			// 	ss_flags: 0,
-			// 	ss_sp: Box::into_raw(Box::new(zeroed::<[u8; SIGSTKSZ]>())) as *mut c_void,
-			// 	ss_size: SIGSTKSZ
-			// };
-			// let mut ss_old = stack_t {
-			// 	ss_flags: 0,
-			// 	ss_sp: 0 as *mut c_void,
-			// 	ss_size: 0
-			// };
-			// assert!(sigaltstack(&ss, &mut ss_old) == 0, "sigaltstack failed");
 			SA_OLD = Some(Box::new(zeroed()));
 			let mut sa = sigaction {
 				sa_mask: zeroed(),
 				sa_sigaction: transmute::<SaSigaction, usize>(handler),
 				sa_flags: SA_ONSTACK | SA_SIGINFO,
+				#[cfg(target_os = "linux")]
 				sa_restorer: None,
 			};
 			sigfillset(&mut sa.sa_mask);

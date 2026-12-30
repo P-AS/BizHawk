@@ -81,6 +81,8 @@ CORE_JIT_SRCS = \
 	ARMJIT_Global.cpp \
 	dolphin/CommonFuncs.cpp
 
+WBX_ARCH ?= $(shell uname -m)
+
 CORE_JIT_X64_SRCS = \
 	dolphin/x64ABI.cpp \
 	dolphin/x64CPUDetect.cpp \
@@ -90,6 +92,21 @@ CORE_JIT_X64_SRCS = \
 	ARMJIT_x64/ARMJIT_LoadStore.cpp \
 	ARMJIT_x64/ARMJIT_Branch.cpp \
 	ARMJIT_x64/ARMJIT_Linkage.S
+
+CORE_JIT_A64_SRCS = \
+	dolphin/Arm64Emitter.cpp \
+	ARMJIT_A64/ARMJIT_Compiler.cpp \
+	ARMJIT_A64/ARMJIT_ALU.cpp \
+	ARMJIT_A64/ARMJIT_LoadStore.cpp \
+	ARMJIT_A64/ARMJIT_Branch.cpp
+
+ifeq ($(WBX_ARCH),aarch64)
+CORE_JIT_ARCH_SRCS = $(CORE_JIT_A64_SRCS)
+EXTRA_ARCH_SRCS = ARMJIT_Linkage_wbx.S
+else
+CORE_JIT_ARCH_SRCS = $(CORE_JIT_X64_SRCS)
+EXTRA_ARCH_SRCS =
+endif
 
 CORE_DSP_HLE_SRCS = \
 	AACUcode.cpp \
@@ -170,7 +187,7 @@ SRCS = \
 	$(addprefix melonDS/src/,$(CORE_SRCS)) \
 	$(addprefix melonDS/src/,$(CORE_GL_SRCS)) \
 	$(addprefix melonDS/src/,$(CORE_JIT_SRCS)) \
-	$(addprefix melonDS/src/,$(CORE_JIT_X64_SRCS)) \
+	$(addprefix melonDS/src/,$(CORE_JIT_ARCH_SRCS)) \
 	$(addprefix melonDS/src/DSP_HLE/,$(CORE_DSP_HLE_SRCS)) \
 	$(addprefix melonDS/src/teakra/src/,$(TEAKRA_SRCS)) \
 	$(addprefix melonDS/src/fatfs/,$(FATFS_SRCS)) \
@@ -181,6 +198,7 @@ SRCS = \
 	BizDebugging.cpp \
 	BizGLPresenter.cpp \
 	BizInterface.cpp \
-	dthumb.c
+	dthumb.c \
+	$(EXTRA_ARCH_SRCS)
 
 include ../common.mak

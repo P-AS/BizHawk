@@ -7,13 +7,17 @@
 #undef ARCH_POWERPC
 
 /* Define if we are compiling for 32-bit or 64-bit x86 architectures. */
+#if defined(__x86_64__) || defined(__i386__)
 #define ARCH_X86 1
+#endif
 
 /* Define if we are compiling for 32-bit x86 architectures. */
 #undef ARCH_X86_32
 
 /* Define if we are compiling for 64-bit x86 architectures. */
+#if defined(__x86_64__)
 #define ARCH_X86_64 1
+#endif
 
 /* Define to one of `_getb67', `GETB67', `getb67' for Cray-2 and Cray-YMP
    systems. This function is required for `alloca.c' support on those systems.
@@ -208,7 +212,9 @@
 #undef HAVE_ICONV
 
 /* Define if GNU-style AVX inline assembly is supported. */
+#if defined(__x86_64__)
 #define HAVE_INLINEASM_AVX 1
+#endif
 
 /* Define if you have the 'intmax_t' type in <stdint.h> or <inttypes.h>. */
 #define HAVE_INTMAX_T 1

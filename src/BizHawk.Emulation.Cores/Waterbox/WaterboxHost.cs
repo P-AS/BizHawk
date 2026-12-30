@@ -74,8 +74,14 @@ namespace BizHawk.Emulation.Cores.Waterbox
 		private static readonly WaterboxHostNative NativeImpl;
 		static WaterboxHost()
 		{
+			var waterboxLibName = OSTailoredCode.CurrentOS switch
+			{
+				OSTailoredCode.DistinctOS.Windows => "waterboxhost.dll",
+				OSTailoredCode.DistinctOS.macOS => "libwaterboxhost.dylib",
+				_ => "libwaterboxhost.so",
+			};
 			NativeImpl = BizInvoker.GetInvoker<WaterboxHostNative>(
-				new DynamicLibraryImportResolver(OSTailoredCode.IsUnixHost ? "libwaterboxhost.so" : "waterboxhost.dll", hasLimitedLifetime: false),
+				new DynamicLibraryImportResolver(waterboxLibName, hasLimitedLifetime: false),
 				CallingConventionAdapters.Native);
 #if !DEBUG
 			NativeImpl.wbx_set_always_evict_blocks(false);

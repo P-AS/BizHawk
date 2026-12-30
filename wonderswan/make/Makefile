@@ -7,22 +7,26 @@ ifneq (,$(findstring i686,$(MACHINE)))
 	$(error 32 bit build no longer supported)
 else ifneq (,$(findstring x86_64,$(MACHINE)))
 	ARCH = 64
+	DEST_64 = ../../Assets/dll
+else ifneq (,$(findstring aarch64,$(MACHINE)))
+	ARCH = 64
+	DEST_64 = ../../Dist/arm64
 else
 	$(error Unknown arch)
 endif
 
 CXXFLAGS = -Wall -DLSB_FIRST -I.. -Wno-multichar -O3 -Wzero-as-null-pointer-constant -std=gnu++11 -fomit-frame-pointer -fno-exceptions -flto
-TARGET = bizswan.dll
-
 ifeq (,$(findstring MINGW,$(shell uname)))
+	TARGET = libbizswan.dll.so
 	CXXFLAGS += -fPIC
+else
+	TARGET = bizswan.dll
 endif
 
 LDFLAGS_32 = -static -static-libgcc -static-libstdc++
 LDFLAGS_64 =
 LDFLAGS = -shared $(LDFLAGS_$(ARCH)) $(CXXFLAGS) -s
 
-DEST_64 = ../../Assets/dll
 DESTCOPY_64 = ../../output/dll
 
 SRCS = \

@@ -83,6 +83,24 @@ ECL_EXPORT void ecl_seal()
 	if (__sealed_current)
 	{
 		if (mprotect((void*)__wbxsysinfo.sealed.start, (__sealed_current - __wbxsysinfo.sealed.start + 0xfff) & ~0xffful, PROT_READ) != 0)
+#if defined(__aarch64__)
+			__builtin_trap();
+#elif defined(__x86_64__)
 			__asm__("int3");
+#else
+#error "Unsupported waterbox architecture"
+#endif
 	}
 }
+
+#if defined(__aarch64__)
+// Room for thread-pointer trampolines rewritten by wbx-tp-rewrite.py so branches
+// from .text always stay within +/-128 MiB regardless of data/bss size.
+__asm__(
+	".text\n"
+	".balign 16\n"
+	"__wbx_tp_room:\n"
+	".ascii \"WBX_TP_ROOM\\0\"\n"
+	".word 4096\n"
+	".fill 1024, 4, 0\n");
+#endif

@@ -2,7 +2,12 @@
 
 WATERBOX_DIR := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))
 ROOT_DIR := $(shell dirname $(realpath $(lastword $(filter-out $(lastword $(MAKEFILE_LIST)),$(MAKEFILE_LIST)))))
+WBX_ARCH ?= $(shell uname -m)
+ifeq ($(WBX_ARCH),aarch64)
+OUTPUTDLL_DIR := $(realpath $(WATERBOX_DIR)/../Dist/arm64)
+else
 OUTPUTDLL_DIR := $(realpath $(WATERBOX_DIR)/../Assets/dll)
+endif
 OUTPUTDLLCOPY_DIR := $(realpath $(WATERBOX_DIR)/../output/dll)
 ifeq ($(OUT_DIR),)
 OUT_DIR := $(ROOT_DIR)/obj
@@ -30,8 +35,15 @@ CC := $(SYSROOT)/bin/musl-gcc
 else
 $(error Compiler not found in sysroot)
 endif
-COMMONFLAGS := -fvisibility=hidden -I$(WATERBOX_DIR)/emulibc -Wall -mcmodel=large \
-	-mstack-protector-guard=global -fno-pic -fno-pie -fcf-protection=none \
+ifeq ($(WBX_ARCH),aarch64)
+ARCH_COMMONFLAGS := -mcmodel=small -ffixed-x18 -mbranch-protection=none -mno-outline-atomics -ffp-contract=off -fsigned-char
+CLANG_RT_ARCH := aarch64
+else
+ARCH_COMMONFLAGS := -mcmodel=large -fcf-protection=none
+CLANG_RT_ARCH := x86_64
+endif
+COMMONFLAGS := -fvisibility=hidden -I$(WATERBOX_DIR)/emulibc -Wall $(ARCH_COMMONFLAGS) \
+	-mstack-protector-guard=global -fno-pic -fno-pie \
 	-MD -MP
 CCFLAGS := $(COMMONFLAGS) $(CCFLAGS)
 LDFLAGS := $(LDFLAGS) -static -no-pie -Wl,--eh-frame-hdr,-O2 -T $(LINKSCRIPT) #-Wl,--plugin,$(LD_PLUGIN)
@@ -45,7 +57,7 @@ CXXFLAGS_DEBUG := -O0 -g
 CXXFLAGS_RELEASE := -O3 -flto -DNDEBUG
 CXXFLAGS_RELEASE_ASONLY := -O3
 
-EXTRA_LIBS := -L $(SYSROOT)/lib/linux -lclang_rt.builtins-x86_64 $(EXTRA_LIBS)
+EXTRA_LIBS := -L $(SYSROOT)/lib/linux -lclang_rt.builtins-$(CLANG_RT_ARCH) $(EXTRA_LIBS)
 CPP_EXTRA_LIBS := -lc++ -lc++abi -lunwind $(EXTRA_LIBS)
 
 ifneq ($(filter %.cpp,$(SRCS)),)
@@ -128,19 +140,33 @@ debug: $(TARGET_DEBUG)
 $(TARGET_RELEASE): $(OBJS) $(EMULIBC_OBJS) $(LINKSCRIPT)
 	@echo ld $@
 	@$(CC) -o $@ $(LDFLAGS) $(LDFLAGS_RELEASE) $(CCFLAGS) $(CCFLAGS_RELEASE) $(OBJS) $(EMULIBC_OBJS) $(EXTRA_LIBS)
+ifeq ($(WBX_ARCH),aarch64)
+	@python3 $(WATERBOX_DIR)/wbx-tp-rewrite.py $@
+endif
 $(TARGET_DEBUG): $(DOBJS) $(EMULIBC_DOBJS) $(LINKSCRIPT)
 	@echo ld $@
 	@$(CC) -o $@ $(LDFLAGS) $(LDFLAGS_DEBUG) $(CCFLAGS) $(CCFLAGS_DEBUG) $(DOBJS) $(EMULIBC_DOBJS) $(EXTRA_LIBS)
+ifeq ($(WBX_ARCH),aarch64)
+	@python3 $(WATERBOX_DIR)/wbx-tp-rewrite.py $@
+endif
 
 install: $(TARGET_RELEASE)
+ifeq ($(WBX_ARCH),aarch64)
+	@zstd --stdout --ultra -22 --threads=0 $< > $(OUTPUTDLL_DIR)/$(TARGET).zst
+else
 	@cp -f $< $(OUTPUTDLL_DIR)
 	@zstd --stdout --ultra -22 --threads=0 $< > $(OUTPUTDLL_DIR)/$(TARGET).zst
+endif
 	@cp $(OUTPUTDLL_DIR)/$(TARGET).zst $(OUTPUTDLLCOPY_DIR)/$(TARGET).zst 2> /dev/null || true
 	@echo Release build of $(TARGET) installed.
 
 install-debug: $(TARGET_DEBUG)
+ifeq ($(WBX_ARCH),aarch64)
+	@zstd --stdout -1 --threads=0 $< > $(OUTPUTDLL_DIR)/$(TARGET).zst
+else
 	@cp -f $< $(OUTPUTDLL_DIR)
 	@zstd --stdout -1 --threads=0 $< > $(OUTPUTDLL_DIR)/$(TARGET).zst
+endif
 	@cp $(OUTPUTDLL_DIR)/$(TARGET).zst $(OUTPUTDLLCOPY_DIR)/$(TARGET).zst 2> /dev/null || true
 	@echo Debug build of $(TARGET) installed.
 

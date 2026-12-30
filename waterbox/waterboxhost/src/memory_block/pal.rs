@@ -302,16 +302,33 @@ mod tests {
 
 			map_handle(&handle, addr)?;
 			protect(addr, Protection::RW)?;
-			*(start as *mut u8) = 0xc3; // RET
-			protect(addr, Protection::RX)?;
-			transmute::<usize, extern fn() -> ()>(start)();
-			protect(addr, Protection::RWX)?;
-			*(start as *mut u8) = 0x90; // NOP
-			*((start + 1) as *mut u8) = 0xb0; // MOV AL
-			*((start + 2) as *mut u8) = 0x7b; // 123
-			*((start + 3) as *mut u8) = 0xc3; // RET
-			let i = transmute::<usize, extern fn() -> u8>(start)();
-			assert_eq!(i, 123);
+			#[cfg(target_arch = "x86_64")]
+			{
+				*(start as *mut u8) = 0xc3; // RET
+				protect(addr, Protection::RX)?;
+				transmute::<usize, extern "C" fn() -> ()>(start)();
+				protect(addr, Protection::RWX)?;
+				*(start as *mut u8) = 0x90; // NOP
+				*((start + 1) as *mut u8) = 0xb0; // MOV AL
+				*((start + 2) as *mut u8) = 0x7b; // 123
+				*((start + 3) as *mut u8) = 0xc3; // RET
+				let i = transmute::<usize, extern "C" fn() -> u8>(start)();
+				assert_eq!(i, 123);
+			}
+			#[cfg(target_arch = "aarch64")]
+			{
+				*(start as *mut u32) = 0xd65f03c0; // ret
+				crate::context::flush_icache(start, 4);
+				protect(addr, Protection::RX)?;
+				transmute::<usize, extern "C" fn() -> ()>(start)();
+				protect(addr, Protection::RWX)?;
+				*(start as *mut u32) = 0xd503201f; // nop
+				*((start + 4) as *mut u32) = 0x52800f60; // mov w0, #123
+				*((start + 8) as *mut u32) = 0xd65f03c0; // ret
+				crate::context::flush_icache(start, 12);
+				let i = transmute::<usize, extern "C" fn() -> u8>(start)();
+				assert_eq!(i, 123);
+			}
 			unmap_handle(addr)?;
 
 			close_handle(handle)?;

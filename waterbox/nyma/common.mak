@@ -1,5 +1,7 @@
 # common things across all mednafen cores
 
+WBX_ARCH ?= $(shell uname -m)
+
 MEDNAFLAGS := \
 	-Imednafen -Icommon -Imednafen/src/trio \
 	-DHAVE_CONFIG_H=1 -DMDFN_DISABLE_NO_OPT_ERRWARN=1 -DMDFN_PSS_STYLE=1 \
@@ -10,10 +12,13 @@ MEDNAFLAGS := \
 	-fno-fast-math \
 	-fno-unsafe-math-optimizations \
 	-fjump-tables \
-	-mfunction-return=keep \
 	-Wall -Wshadow -Wempty-body -Wignored-qualifiers \
 	-Wvla -Wvariadic-macros -Wdisabled-optimization -Werror=write-strings \
 	-Dprivate=public # the gods have abandoned us
+
+ifneq ($(WBX_ARCH),aarch64)
+MEDNAFLAGS := $(MEDNAFLAGS) -mfunction-return=keep
+endif
 
 ifneq (,$(wildcard ../sysroot/bin/musl-gcc))
 MEDNAFLAGS := $(MEDNAFLAGS) -fno-aggressive-loop-optimizations \
@@ -33,6 +38,12 @@ MODULENAME := $(MODULENAME:.mak=)
 
 TARGET := $(MODULENAME).wbx
 
+ifeq ($(WBX_ARCH),aarch64)
+CPUTEST_SRCS := mednafen/src/cputest/cputest.c
+else
+CPUTEST_SRCS := $(call cdir,cputest)
+endif
+
 SRCS := \
 	mednafen/src/error.cpp \
 	mednafen/src/VirtualFS.cpp \
@@ -47,7 +58,7 @@ SRCS := \
 	$(call cppdir,string) \
 	$(call cppdir,hash) \
 	$(call cdir,trio) \
-	$(call cdir,cputest) \
+	$(CPUTEST_SRCS) \
 	$(call cppdir,compress) \
 	$(call cppdir,video) \
 	$(call cdir,zstd) \

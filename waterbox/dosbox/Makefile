@@ -28,6 +28,14 @@ CCFLAGS := 	-I. \
 CXXFLAGS := $(CCFLAGS) 	-std=c++20
 LDFLAGS :=
 
+WBX_ARCH ?= $(shell uname -m)
+ifeq ($(WBX_ARCH),aarch64)
+NEED_LIBCO := 1
+DOSBOX_LIBCO_SRC :=
+else
+DOSBOX_LIBCO_SRC := dosbox-x/third_party/libco/amd64.c
+endif
+
 TARGET := dosbox.wbx
 
 SRCS = 	bizhawk.cpp \
@@ -356,7 +364,7 @@ SRCS = 	bizhawk.cpp \
 		dosbox-x/src/hardware/snd_pc98/cbus/board26k.c \
 		dosbox-x/src/hardware/snd_pc98/generic/keydisp.c \
 		dosbox-x/src/hardware/snd_pc98/x11/dosio.c \
-		dosbox-x/third_party/libco/amd64.c \
+		$(DOSBOX_LIBCO_SRC) \
 		dosbox-x/third_party/SDL2/src/SDL.c \
 		dosbox-x/third_party/SDL2/src/SDL_assert.c \
 		dosbox-x/third_party/SDL2/src/SDL_dataqueue.c \

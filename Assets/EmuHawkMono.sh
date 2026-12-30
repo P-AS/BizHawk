@@ -1,15 +1,21 @@
 #!/bin/sh
 cd "$(dirname "$(realpath "$0")")"
 libpath=""
+distro=""
 if [ "$(command -v lsb_release)" ]; then
-	case "$(lsb_release -i | head -n1 | cut -c17- | tr A-Z a-z)" in
-		"arch"|"artix"|"manjarolinux") libpath="/usr/lib";;
-		"fedora"|"gentoo"|"nobaralinux"|"opensuse") libpath="/usr/lib64";;
-		"nixos") libpath="/usr/lib"; printf "Running on NixOS? Why aren't you using the Nix expr?\n" >&2;;
-		"debian"|"linuxmint"|"pop"|"ubuntu") libpath="/usr/lib/x86_64-linux-gnu";;
-	esac
+	distro="$(lsb_release -i | head -n1 | cut -c17- | tr A-Z a-z)"
+elif [ -r /etc/os-release ]; then
+	distro="$(. /etc/os-release && printf '%s' "$ID" | tr A-Z a-z)"
 else
 	printf "Distro does not provide LSB release info API! (You've met with a terrible fate, haven't you?)\n" >&2
+fi
+if [ -n "$distro" ]; then
+	case "$distro" in
+		"arch"|"archarm"|"artix"|"manjarolinux") libpath="/usr/lib";;
+		"fedora"|"gentoo"|"nobaralinux"|"opensuse"|"opensuse-tumbleweed"|"opensuse-leap") libpath="/usr/lib64";;
+		"nixos") libpath="/usr/lib"; printf "Running on NixOS? Why aren't you using the Nix expr?\n" >&2;;
+		"debian"|"linuxmint"|"pop"|"ubuntu") libpath="/usr/lib/$(uname -m)-linux-gnu";;
+	esac
 fi
 if [ -z "$libpath" ]; then
 	printf "%s\n" "Unknown distro, assuming system-wide libraries are in /usr/lib..." >&2

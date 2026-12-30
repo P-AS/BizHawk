@@ -137,24 +137,32 @@ impl GuestThreadSet {
 	/// | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_DETACHED.
 	/// Child thread does not return to the same place the parent did; instead, it will begin at child_rip
 	pub fn spawn(&mut self, memory_block: &mut MemoryBlock,
-		thread_area: usize, guest_rsp: usize, guest_rip: usize, child_tid: usize, parent_tid: *mut u32
+		thread_area: usize, guest_rsp: usize, guest_rip: usize, child_tid: usize, parent_tid: *mut u32,
+		pthread_ptr: usize,
 	) -> Result<u32, SyscallError> {
 		let tid = self.next_tid;
 
 		unsafe {
-			// peek inside the pthread struct to find the full area we must mark as stack-protected
-			let pthread = std::slice::from_raw_parts(thread_area as *const usize, 14);
+			// peek inside the pthread struct to find the full area we must mark as stack-protected.
+			// On aarch64 (TLS_ABOVE_TP), thread_area is past struct pthread, so guest clone passes
+			// struct pthread* in a6 (pthread_ptr); on x86_64 thread_area == struct pthread*.
+			#[cfg(target_arch = "aarch64")]
+			let pthread_base = if pthread_ptr != 0 { pthread_ptr } else { thread_area };
+			#[cfg(not(target_arch = "aarch64"))]
+			let pthread_base = { let _ = pthread_ptr; thread_area };
+
+			let pthread = std::slice::from_raw_parts(pthread_base as *const usize, 14);
 			let stack_end = pthread[12];
 			let stack_size = pthread[13];
 			let stack = AddressRange { start: stack_end - stack_size, size: stack_size };
 			memory_block.mprotect(stack.align_expand(), Protection::RWStack)?;
 
 			// set up data on child_stack:  This thread will begin execution by way of a return from syscall_dispatch
-			// to guest_syscall with the specified value in rsp.  guest_syscall will then `pop rbp ; ret`, so arrange
-			// things for that
+			// to guest_syscall with the specified value in rsp.  guest_syscall will then `pop rbp ; ret` (x86_64)
+			// or `ldp x29, x30, [sp], #16 ; ret` (aarch64), so arrange things for that.
 			let child_stack = std::slice::from_raw_parts_mut((guest_rsp - 16) as *mut usize, 2);
-			child_stack[0] = 0; // initial RBP value
-			child_stack[1] = guest_rip; // `ret`
+			child_stack[0] = 0; // initial RBP / X29 value
+			child_stack[1] = guest_rip; // return address / X30
 
 			// "return" tid value to caller
 			*parent_tid = tid;
@@ -176,7 +184,7 @@ impl GuestThreadSet {
 
 	pub fn exit(&mut self, context: &mut Context) -> SyscallReturn {
 		if self.active_tid == 1 {
-			std::intrinsics::breakpoint()
+			crate::breakpoint()
 		}
 		let addr = self.threads.get_mut(&self.active_tid).unwrap().tid_address;
 		if addr != 0 {

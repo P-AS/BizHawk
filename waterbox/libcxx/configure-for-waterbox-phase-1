@@ -14,8 +14,14 @@ printf "%s\n%s\n" "#define FUTEX_WAIT_PRIVATE 128" "#define FUTEX_WAKE_PRIVATE 1
 rm -rf build1
 mkdir build1
 cd build1
-export CFLAGS="-w -mcmodel=large -mstack-protector-guard=global -fno-pic -fno-pie -fcf-protection=none"
-export CXXFLAGS="-w -mcmodel=large -mstack-protector-guard=global -fno-pic -fno-pie -fcf-protection=none -fno-use-cxa-atexit"
+WBX_ARCH="${WBX_ARCH:-$(uname -m)}"
+if [ "$WBX_ARCH" = "aarch64" ]; then
+	ARCH_FLAGS="-mcmodel=small -ffixed-x18 -mbranch-protection=none -mno-outline-atomics -ffp-contract=off -fsigned-char"
+else
+	ARCH_FLAGS="-mcmodel=large -fcf-protection=none"
+fi
+export CFLAGS="-w $ARCH_FLAGS -mstack-protector-guard=global -fno-pic -fno-pie"
+export CXXFLAGS="-w $ARCH_FLAGS -mstack-protector-guard=global -fno-pic -fno-pie -fno-use-cxa-atexit"
 export LDFLAGS="-no-pie"
 
 cmake \

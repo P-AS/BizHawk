@@ -7,6 +7,8 @@ SRCS = LibretroBridge.cpp
 
 ifeq ($(OS),Windows_NT)
 	TARGET = ../Assets/dll/libLibretroBridge.dll
+else ifeq ($(shell uname -m),aarch64)
+	TARGET = ../Dist/arm64/libLibretroBridge.so
 else
 	TARGET = ../Assets/dll/libLibretroBridge.so
 endif

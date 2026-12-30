@@ -49,6 +49,12 @@ pub enum Protection {
 	RWX,
 	RWStack
 }
+impl Protection {
+	#[inline]
+	pub fn is_writable(self) -> bool {
+		matches!(self, Protection::RW | Protection::RWX | Protection::RWStack)
+	}
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PageAllocation {
@@ -244,8 +250,8 @@ type BlockGuard = MutexGuard<'static, Option<MemoryBlockRef>>;
 
 impl MemoryBlock {
 	pub fn new(addr: AddressRange) -> Box<MemoryBlock> {
-		if addr.start != align_down(addr.start) || addr.size != align_down(addr.size) {
-			panic!("Addresses and sizes must be aligned!");
+		if addr.start != host_align_down(addr.start) || addr.size != align_down(addr.size) {
+			panic!("Addresses must be host-page aligned and sizes must be 4KiB page aligned!");
 		}
 		if addr.start >> 32 != (addr.end() - 1) >> 32 {
 			panic!("MemoryBlock must fit into a single 4G region!");
@@ -262,11 +268,12 @@ impl MemoryBlock {
 			p.dirty = true;
 		}
 
-		let handle = pal::open_handle(addr.size).unwrap();
+		let mapped_size = host_align_up(addr.size);
+		let handle = pal::open_handle(mapped_size).unwrap();
 		let lock_index = (addr.start >> 32) as u32;
 		// add the lock_index stuff now, so we won't have to check for it later on activate / drop
 		lock_list::maybe_add(lock_index);
-		let mirror = pal::map_handle(&handle, AddressRange { start: 0, size: addr.size }).unwrap();
+		let mirror = pal::map_handle(&handle, AddressRange { start: 0, size: mapped_size }).unwrap();
 		unsafe { pal::protect(mirror, Protection::RW).unwrap(); }
 
 		let debug_id = NEXT_DEBUG_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -363,9 +370,16 @@ impl MemoryBlock {
 		}
 	}
 
+	fn mapped_addr(&self) -> AddressRange {
+		AddressRange {
+			start: self.addr.start,
+			size: host_align_up(self.addr.size),
+		}
+	}
+
 	unsafe fn swapin(&mut self) {
 		// self.trace("swapin");
-		pal::map_handle(&self.handle, self.addr).unwrap();
+		pal::map_handle(&self.handle, self.mapped_addr()).unwrap();
 		tripguard::register(self);
 		self.swapped_in = true;
 		self.refresh_all_protections();
@@ -374,7 +388,7 @@ impl MemoryBlock {
 		// self.trace("swapout");
 		self.get_stack_dirty();
 		self.swapped_in = false;
-		pal::unmap_handle(self.addr).unwrap();
+		pal::unmap_handle(self.mapped_addr()).unwrap();
 		tripguard::unregister(self);
 	}
 
@@ -407,52 +421,108 @@ impl MemoryBlock {
 		}
 	}
 
-	/// Refresh the correct protections in underlying host RAM on a page range.  Use after
-	/// temporary pal::protect(...) modifications, or to apply the effect of a dirty/prot change on the page
-	fn refresh_protections(range: &PageRange) {
-		if !range.swapped_in {
-			return
+	/// Compute the effective host-page protection for the host page starting at logical page `first`.
+	/// When host page size > 4 KiB (e.g., 16 KiB on Apple Silicon / Asahi Linux / macOS arm64),
+	/// R and X are unioned across the group while W is granted only if some page in the group wants W
+	/// and no logically-writable clean page in the group is being held read-only for dirty detection.
+	pub(crate) fn group_native_prot(&self, first: usize) -> Protection {
+		let n = group_pages();
+		if n == 1 {
+			return self.pages[first].native_prot();
 		}
-		struct Chunk {
-			addr: AddressRange,
-			prot: Protection,
-		}
-		let mut start = range.start;
-		let chunks = range.iter()
-			.map(|p| {
-				let cstart = start;
-				start += PAGESIZE;
-				Chunk {
-					addr: AddressRange { start: cstart, size: PAGESIZE },
-					prot: p.native_prot(),
-				}
-			})
-			.coalesce(|x, y| if x.prot == y.prot {
-				Ok(Chunk {
-					addr: AddressRange { start: x.addr.start, size: x.addr.size + y.addr.size },
-					prot: x.prot,
-				})
-			} else {
-				Err((x, y))
-			});
-
-		for c in chunks {
-			unsafe {
-				pal::protect(c.addr, c.prot).unwrap();
+		let end = std::cmp::min(first + n, self.pages.len());
+		let mut r = false;
+		let mut w = false;
+		let mut x = false;
+		let mut held = false;
+		for p in &self.pages[first..end] {
+			let prot = p.native_prot();
+			match prot {
+				Protection::None => (),
+				Protection::R => r = true,
+				Protection::RW | Protection::RWStack => { r = true; w = true; },
+				Protection::RX => { r = true; x = true; },
+				Protection::RWX => { r = true; w = true; x = true; },
+			}
+			if p.status.writable() && !prot.is_writable() {
+				held = true;
 			}
 		}
+		if held {
+			w = false;
+		}
+		if x {
+			if w { Protection::RWX } else { Protection::RX }
+		} else if w {
+			Protection::RW
+		} else if r {
+			Protection::R
+		} else {
+			Protection::None
+		}
+	}
+
+	pub(crate) fn group_range(&self, first: usize, end: usize) -> AddressRange {
+		let start = self.addr.start + (first << PAGESHIFT);
+		let mut size = (end - first) << PAGESHIFT;
+		let mapped_end = self.addr.start + host_align_up(self.addr.size);
+		if start + size > mapped_end {
+			size = mapped_end - start;
+		}
+		AddressRange { start, size }
+	}
+
+	/// Refresh the host OS protection for the single host-page group containing logical page `pi`.
+	pub(crate) fn refresh_group_protection(&self, pi: usize) -> anyhow::Result<()> {
+		let n = group_pages();
+		let first = pi & !(n - 1);
+		let prot = self.group_native_prot(first);
+		let range = self.group_range(first, first + n);
+		unsafe { pal::protect(range, prot) }
+	}
+
+	/// Refresh the correct protections in underlying host RAM on logical pages [pstart, pstart + pcount).
+	fn refresh_protections_pages(&self, pstart: usize, pcount: usize) {
+		if !self.swapped_in || pcount == 0 {
+			return
+		}
+		let n = group_pages();
+		let first = pstart & !(n - 1);
+		let end = (pstart + pcount + n - 1) & !(n - 1);
+		let mut g = first;
+		while g < end {
+			let prot = self.group_native_prot(g);
+			let mut h = g + n;
+			while h < end && self.group_native_prot(h) == prot {
+				h += n;
+			}
+			let range = self.group_range(g, h);
+			unsafe {
+				pal::protect(range, prot).unwrap();
+				if matches!(prot, Protection::RX | Protection::RWX) {
+					crate::context::flush_icache(range.start, range.size);
+				}
+			}
+			g = h;
+		}
+	}
+
+	fn refresh_protections_addr(&self, addr: AddressRange) {
+		let pstart = (addr.start - self.addr.start) >> PAGESHIFT;
+		let pcount = addr.size >> PAGESHIFT;
+		self.refresh_protections_pages(pstart, pcount);
 	}
 
 	fn refresh_all_protections(&mut self) {
-		MemoryBlock::refresh_protections(&self.page_range())
+		self.refresh_protections_pages(0, self.pages.len());
 	}
 
 	/// Applies new protections to a pagerange, including special RWStack handling on Windows
-	fn set_protections(range: &mut PageRange, status: PageAllocation) {
+	fn set_protections_addr(&mut self, addr: AddressRange, status: PageAllocation) {
+		let mut range = self.validate_range(addr).unwrap();
 		for p in range.iter_mut() {
 			p.status = status;
 		}
-		MemoryBlock::refresh_protections(&range);
 		#[cfg(windows)]
 		if status == PageAllocation::Allocated(Protection::RWStack) {
 			// have to precapture snapshots here
@@ -462,6 +532,8 @@ impl MemoryBlock {
 				}
 			}
 		}
+		drop(range);
+		self.refresh_protections_addr(addr);
 	}
 
 	/// Updates knowledge on RWStack tripped areas.  Must be called before those areas change allocation type, or are swapped out.
@@ -598,23 +670,23 @@ impl MemoryBlock {
 		if size != align_down(size) {
 			return Err(EINVAL)
 		}
-		let mut arena = self.validate_range(arena_addr).unwrap();
-		match MemoryBlock::find_free_pages(&mut arena, size >> PAGESHIFT) {
-			Ok(mut range) => {
-				MemoryBlock::set_protections(&mut range, PageAllocation::Allocated(prot));
-				Ok(range.start)		
-			},
-			Err(e) => Err(e),
-		}
+		let found_addr = {
+			let mut arena = self.validate_range(arena_addr).unwrap();
+			MemoryBlock::find_free_pages(&mut arena, size >> PAGESHIFT)?.addr()
+		};
+		self.set_protections_addr(found_addr, PageAllocation::Allocated(prot));
+		Ok(found_addr.start)
 	}
 
 	/// implements a subset of mmap(2) for anonymous, fixed address mappings
 	pub fn mmap_fixed(&mut self, addr: AddressRange, prot: Protection, no_replace: bool) -> SyscallResult {
-		let mut range = self.validate_range(addr)?;
-		if no_replace && range.iter().any(|p| p.status != PageAllocation::Free) {
-			return Err(EEXIST)
+		{
+			let range = self.validate_range(addr)?;
+			if no_replace && range.iter().any(|p| p.status != PageAllocation::Free) {
+				return Err(EEXIST)
+			}
 		}
-		MemoryBlock::set_protections(&mut range, PageAllocation::Allocated(prot));
+		self.set_protections_addr(addr, PageAllocation::Allocated(prot));
 		Ok(())
 	}
 
@@ -623,15 +695,18 @@ impl MemoryBlock {
 		self.get_stack_dirty();
 		if new_size > addr.size {
 			let full_addr = AddressRange { start: addr.start, size: new_size };
-			let range = self.validate_range(full_addr)?;
-			let (old_range, mut new_range) = range.split_at_size(addr.size);
-			if old_range.iter().any(|p| p.status == PageAllocation::Free) {
-				return Err(EINVAL)
-			}
-			if new_range.iter().any(|p| p.status != PageAllocation::Free) {
-				return Err(EEXIST)
-			}
-			MemoryBlock::set_protections(&mut new_range, old_range.pages[0].status);
+			let (new_addr, old_status) = {
+				let range = self.validate_range(full_addr)?;
+				let (old_range, new_range) = range.split_at_size(addr.size);
+				if old_range.iter().any(|p| p.status == PageAllocation::Free) {
+					return Err(EINVAL)
+				}
+				if new_range.iter().any(|p| p.status != PageAllocation::Free) {
+					return Err(EEXIST)
+				}
+				(new_range.addr(), old_range.pages[0].status)
+			};
+			self.set_protections_addr(new_addr, old_status);
 			Ok(())
 		} else {
 			let range = self.validate_range(addr)?;
@@ -652,59 +727,66 @@ impl MemoryBlock {
 		}
 
 		// save a copy of src, and unmap
-		let mut src = self.validate_range(addr)?;
-		if src.iter().any(|p| p.status == PageAllocation::Free) {
-			return Err(EINVAL)
-		}
-
-		let src_maddr = src.mirror_addr();
-		let mut old_status = Vec::new();
-		old_status.reserve_exact(src.pages.len());
-		let mut old_data = vec![0u8; src_maddr.size];
-		for p in src.iter() {
-			old_status.push(p.status);
-		}
-		unsafe {
-			old_data.copy_from_slice(src_maddr.slice());
-		}
-		MemoryBlock::free_pages_impl(&mut src, false);
+		let (old_status, old_data) = {
+			let src = self.validate_range(addr)?;
+			if src.iter().any(|p| p.status == PageAllocation::Free) {
+				return Err(EINVAL)
+			}
+			let src_maddr = src.mirror_addr();
+			let mut old_status = Vec::new();
+			old_status.reserve_exact(src.pages.len());
+			let mut old_data = vec![0u8; src_maddr.size];
+			for p in src.iter() {
+				old_status.push(p.status);
+			}
+			unsafe {
+				old_data.copy_from_slice(src_maddr.slice());
+			}
+			(old_status, old_data)
+		};
+		self.free_pages_addr(addr, false);
 
 		// find new location to map to, and copy into there
-		let mut arena = self.validate_range(arena_addr).unwrap();
-		let mut dest = match MemoryBlock::find_free_pages(&mut arena, new_size >> PAGESHIFT) {
-			Ok(r) => r,
-			Err(_) => {
-				// woops! reallocate at the old address.
-				// Or just panic because that probably won't happen
-				panic!("Failure in realloc")
-			},
+		let dest_addr = {
+			let mut arena = self.validate_range(arena_addr).unwrap();
+			let mut dest = match MemoryBlock::find_free_pages(&mut arena, new_size >> PAGESHIFT) {
+				Ok(r) => r,
+				Err(_) => {
+					// woops! reallocate at the old address.
+					// Or just panic because that probably won't happen
+					panic!("Failure in realloc")
+				},
+			};
+			let nbcopy = std::cmp::min(addr.size, new_size);
+			let npcopy = nbcopy >> PAGESHIFT;
+			unsafe {
+				dest.mirror_addr().slice_mut()[0..nbcopy].copy_from_slice(&old_data[0..nbcopy]);
+			}
+			for (status, pdst) in old_status.iter().zip(dest.iter_mut()) {
+				pdst.status = *status;
+				// this is conservative; there are situations where dirty might be false,
+				// but we're unlikely to see them with real world realloc usage
+				pdst.dirty = true;
+			}
+			for pdst in dest.pages[npcopy..].iter_mut() {
+				pdst.status = old_status[0];
+			}
+			dest.addr()
 		};
-		let nbcopy = std::cmp::min(addr.size, new_size);
-		let npcopy = nbcopy >> PAGESHIFT;
-		unsafe {
-			dest.mirror_addr().slice_mut()[0..nbcopy].copy_from_slice(&old_data[0..nbcopy]);
-		}
-		for (status, pdst) in old_status.iter().zip(dest.iter_mut()) {
-			pdst.status = *status;
-			// this is conservative; there are situations where dirty might be false,
-			// but we're unlikely to see them with real world realloc usage
-			pdst.dirty = true;
-		}
-		for pdst in dest.pages[npcopy..].iter_mut() {
-			pdst.status = old_status[0];
-		}
-		MemoryBlock::refresh_protections(&dest);
-		Ok(dest.start)
+		self.refresh_protections_addr(dest_addr);
+		Ok(dest_addr.start)
 	}
 
 	/// implements a subset of mprotect(2)
 	pub fn mprotect(&mut self, addr: AddressRange, prot: Protection) -> SyscallResult {
 		self.get_stack_dirty();
-		let mut range = self.validate_range(addr)?;
-		if range.iter().any(|p| p.status == PageAllocation::Free) {
-			return Err(ENOMEM)
+		{
+			let range = self.validate_range(addr)?;
+			if range.iter().any(|p| p.status == PageAllocation::Free) {
+				return Err(ENOMEM)
+			}
 		}
-		MemoryBlock::set_protections(&mut range, PageAllocation::Allocated(prot));
+		self.set_protections_addr(addr, PageAllocation::Allocated(prot));
 		Ok(())
 	}
 
@@ -738,41 +820,46 @@ impl MemoryBlock {
 	}
 
 	/// release pages, assuming the range has been fully validated already
-	fn free_pages_impl(range: &mut PageRange, advise_only: bool) {
-		unsafe {
-			// We do not save the current state of unmapped pages, and if they are later remapped,
-			// the expectation is that they will start out as zero filled.  Accordingly, the most
-			// sensible way to do this is to zero them now.
-			// Since this will mutate the current memory, if they have no snapshot stored we must store one now.
-			for (maddr, p) in range.iter_mut_with_mirror_addr() {
-				p.maybe_snapshot(maddr.start);
-			}
-			range.mirror_addr().zero();
+	fn free_pages_addr(&mut self, addr: AddressRange, advise_only: bool) {
+		{
+			let mut range = self.validate_range(addr).unwrap();
+			unsafe {
+				// We do not save the current state of unmapped pages, and if they are later remapped,
+				// the expectation is that they will start out as zero filled.  Accordingly, the most
+				// sensible way to do this is to zero them now.
+				// Since this will mutate the current memory, if they have no snapshot stored we must store one now.
+				for (maddr, p) in range.iter_mut_with_mirror_addr() {
+					p.maybe_snapshot(maddr.start);
+				}
+				range.mirror_addr().zero();
 
-			// simple state size optimization: we can undirty pages in this case depending on the initial state
-			#[cfg(not(feature = "no-dirty-detection"))]
-			for p in range.iter_mut() {
-				p.dirty = !p.invisible && match p.snapshot {
-					Snapshot::ZeroFilled => false,
-					_ => true
-				};
+				// simple state size optimization: we can undirty pages in this case depending on the initial state
+				#[cfg(not(feature = "no-dirty-detection"))]
+				for p in range.iter_mut() {
+					p.dirty = !p.invisible && match p.snapshot {
+						Snapshot::ZeroFilled => false,
+						_ => true
+					};
+				}
 			}
 		}
 		if advise_only {
-			MemoryBlock::refresh_protections(range);
+			self.refresh_protections_addr(addr);
 		} else {
-			MemoryBlock::set_protections(range, PageAllocation::Free);
+			self.set_protections_addr(addr, PageAllocation::Free);
 		}
 	}
 
 	/// munmap or MADV_DONTNEED
 	fn munmap_impl(&mut self, addr: AddressRange, advise_only: bool) -> SyscallResult {
 		self.get_stack_dirty();
-		let mut range = self.validate_range(addr)?;
-		if range.iter().any(|p| p.status == PageAllocation::Free) {
-			return Err(EINVAL)
+		{
+			let range = self.validate_range(addr)?;
+			if range.iter().any(|p| p.status == PageAllocation::Free) {
+				return Err(EINVAL)
+			}
 		}
-		MemoryBlock::free_pages_impl(&mut range, advise_only);
+		self.free_pages_addr(addr, advise_only);
 		Ok(())
 	}
 	/// Marks an address range as invisible.  Its page content will not be saved in states (but
@@ -784,12 +871,14 @@ impl MemoryBlock {
 		// tracking for invisible pages.  But if we didn't have one and later the pages became visible,
 		// we'd need one and wouldn't be able to reconstruct one.
 		assert!(!self.sealed);
-		let mut range = self.validate_range(addr)?;
-		for p in range.iter_mut() {
-			p.dirty = true;
-			p.invisible = true;
+		{
+			let mut range = self.validate_range(addr)?;
+			for p in range.iter_mut() {
+				p.dirty = true;
+				p.invisible = true;
+			}
 		}
-		MemoryBlock::refresh_protections(&range);
+		self.refresh_protections_addr(addr);
 		Ok(())
 	}
 
@@ -804,7 +893,7 @@ impl MemoryBlock {
 		}
 		self.get_stack_dirty();
 
-		for (maddr, p) in self.page_range().iter_mut_with_mirror_addr() {
+		for (_maddr, p) in self.page_range().iter_mut_with_mirror_addr() {
 			if p.dirty && !p.invisible {
 				p.dirty = false;
 				p.snapshot = Snapshot::None;
@@ -813,7 +902,7 @@ impl MemoryBlock {
 				#[cfg(windows)]
 				if p.status == PageAllocation::Allocated(Protection::RWStack) {
 					unsafe {
-						p.maybe_snapshot(maddr.start)
+						p.maybe_snapshot(_maddr.start)
 					}
 				}
 			}

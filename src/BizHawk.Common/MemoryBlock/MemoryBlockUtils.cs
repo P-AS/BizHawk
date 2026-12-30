@@ -33,29 +33,35 @@ namespace BizHawk.Common
 		}
 
 		/// <summary>
-		/// System page size, currently hardcoded/assumed to be 4096
+		/// System page size (e.g. 4096 on x86_64, 16384 on Apple Silicon / Asahi Linux / macOS arm64, 65536 on some arm64 Linux kernels)
 		/// </summary>
-		public const int PageSize = 1 << PageShift;
+		public static readonly int PageSize;
 
 		/// <summary>
 		/// bitshift corresponding to PageSize
 		/// </summary>
-		public const int PageShift = 12;
+		public static readonly int PageShift;
 
 		/// <summary>
 		/// bitmask corresponding to PageSize
 		/// </summary>
-		public const ulong PageMask = PageSize - 1;
+		public static readonly ulong PageMask;
 
 		static MemoryBlockUtils()
 		{
-			if (PageSize != Environment.SystemPageSize)
+			var pageSize = Environment.SystemPageSize;
+			if (pageSize <= 0 || (pageSize & (pageSize - 1)) != 0)
 			{
-				// We can do it, but we'll have to change up some waterbox stuff
 #pragma warning disable CA1065 // yes, really throw
-				throw new InvalidOperationException("Wrong page size");
+				throw new InvalidOperationException($"Unsupported non-power-of-two system page size: {pageSize}");
 #pragma warning restore CA1065
 			}
+
+			PageSize = pageSize;
+			PageMask = (ulong)(pageSize - 1);
+			var shift = 0;
+			while ((1 << shift) < pageSize) shift++;
+			PageShift = shift;
 		}
 
 		/// <summary>

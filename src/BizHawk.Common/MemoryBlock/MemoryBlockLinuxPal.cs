@@ -19,7 +19,10 @@ namespace BizHawk.Common
 		/// </exception>
 		public MemoryBlockLinuxPal(ulong size)
 		{
-			var ptr = mmap(IntPtr.Zero, Z.UU(size), MemoryProtection.None, 0x22 /* MAP_PRIVATE | MAP_ANON */, -1, IntPtr.Zero);
+			var mapFlags = OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS or OSTailoredCode.DistinctOS.BSD
+				? 0x1002 /* MAP_PRIVATE | MAP_ANON (macOS/BSD) */
+				: 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS (Linux) */;
+			var ptr = mmap(IntPtr.Zero, Z.UU(size), MemoryProtection.None, mapFlags, -1, IntPtr.Zero);
 			if (ptr == new IntPtr(-1))
 			{
 				throw new InvalidOperationException($"{nameof(mmap)}() failed with error {Marshal.GetLastWin32Error()}");

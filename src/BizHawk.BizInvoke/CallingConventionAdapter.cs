@@ -147,7 +147,10 @@ namespace BizHawk.BizInvoke
 
 			static WaterboxAdapter()
 			{
-				WaterboxWrapper = OSTailoredCode.IsUnixHost
+				// On x86_64 Windows, host uses MS ABI while waterbox guests use SysV ABI.
+				// On Unix (Linux/macOS/BSD) and on ARM64 (including Windows ARM64, which uses AAPCS64),
+				// host and guest share the same C calling convention for waterbox boundary calls.
+				WaterboxWrapper = OSTailoredCode.IsUnixHost || RuntimeInformation.ProcessArchitecture == Architecture.Arm64
 					? new NativeConvention()
 					: new MsHostSysVGuest();
 			}

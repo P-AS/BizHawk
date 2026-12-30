@@ -6,9 +6,16 @@ THIRDPARTY_PATH = $(ROOT_DIR)/ares/thirdparty
 ANGRYLION_PATH = $(THIRDPARTY_PATH)/angrylion-rdp/mylittle-nocomment
 SLJIT_PATH = $(THIRDPARTY_PATH)/sljit/sljit_src
 
-CCFLAGS := -march=x86-64-v2 -I.$(THIRDPARTY_PATH) -DSLJIT_HAVE_CONFIG_PRE=1 -DSLJIT_HAVE_CONFIG_POST=1
+WBX_ARCH ?= $(shell uname -m)
+ifneq ($(WBX_ARCH),aarch64)
+ARES_ARCH_FLAGS := -march=x86-64-v2
+else
+ARES_ARCH_FLAGS :=
+endif
 
-CXXFLAGS := -std=gnu++17 -march=x86-64-v2 \
+CCFLAGS := $(ARES_ARCH_FLAGS) -I.$(THIRDPARTY_PATH) -DSLJIT_HAVE_CONFIG_PRE=1 -DSLJIT_HAVE_CONFIG_POST=1
+
+CXXFLAGS := -std=gnu++17 $(ARES_ARCH_FLAGS) \
 	-I../libco -I.$(ROOT_DIR)/ares -I.$(ARES_PATH) -I.$(THIRDPARTY_PATH) -I.$(ANGRYLION_PATH) \
 	-Werror=int-to-pointer-cast -Wno-unused-but-set-variable -Wno-format-security \
 	-Wno-parentheses -Wno-reorder -Wno-unused-variable -Wno-delete-non-virtual-dtor \

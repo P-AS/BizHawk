@@ -7,18 +7,25 @@ ifneq (,$(findstring i686,$(MACHINE)))
 	$(error 32 bit build no longer supported)
 else ifneq (,$(findstring x86_64,$(MACHINE)))
 	ARCH = 64
+	DEST_64 = ../../Assets/dll
+else ifneq (,$(findstring aarch64,$(MACHINE)))
+	ARCH = 64
+	DEST_64 = ../../Dist/arm64
 else
 	$(error Unknown arch)
 endif
 
 CXXFLAGS = -Wall -Wno-parentheses -I.. -O3 -std=gnu++11 -fomit-frame-pointer -fno-exceptions -flto -fPIC -fvisibility=internal
-TARGET = bizlynx.dll
+ifeq (,$(findstring MINGW,$(shell uname)))
+	TARGET = libbizlynx.dll.so
+else
+	TARGET = bizlynx.dll
+endif
 
 LDFLAGS_32 = -static -static-libgcc -static-libstdc++
 LDFLAGS_64 =
 LDFLAGS = -shared $(LDFLAGS_$(ARCH)) $(CXXFLAGS) -s
 
-DEST_64 = ../../Assets/dll
 DESTCOPY_64 = ../../output/dll
 
 SRCS = \

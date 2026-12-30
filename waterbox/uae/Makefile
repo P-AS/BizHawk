@@ -23,7 +23,7 @@ LDFLAGS +=
 
 CCFLAGS += \
 	-std=gnu99 \
-	-w -ferror-limit=0
+	-w -Wno-error=incompatible-pointer-types -ferror-limit=0
 
 CCFLAGS += $(INCFLAGS) \
 	-D__LIBRETRO__ \

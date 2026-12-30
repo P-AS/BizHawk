@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+#[cfg(target_arch = "x86_64")]
 use core::arch::asm;
 use std::mem::transmute;
 use super::*;
@@ -7,35 +8,45 @@ use super::*;
 type TestResult = anyhow::Result<()>;
 
 struct TibSave {
+	#[cfg(target_arch = "x86_64")]
 	stack_top: usize,
+	#[cfg(target_arch = "x86_64")]
 	stack_bottom: usize,
 }
 
 impl TibSave {
 	fn new() -> TibSave {
 		context::prepare_thread();
-		let mut res = TibSave {
-			stack_top: 0,
-			stack_bottom: 0,
-		};
-		// nt will decline to call ntdll!KiUserExceptionDispatcher if it doesn't like rsp.  The most
-		// obvious example of this is if [rsp] is not writable, which is why we have the whole RWStack nonsense.
-		// But it seems there can be other issues if you hit a fault handler for a non-stack location while the
-		// stack has not yet been unguarded (see test_regular_fault_on_new_stack).  So we add garbage values to TIB
-		// stack extents to fix things up.
+		#[cfg(target_arch = "x86_64")]
+		{
+			let mut res = TibSave {
+				stack_top: 0,
+				stack_bottom: 0,
+			};
+			// nt will decline to call ntdll!KiUserExceptionDispatcher if it doesn't like rsp.  The most
+			// obvious example of this is if [rsp] is not writable, which is why we have the whole RWStack nonsense.
+			// But it seems there can be other issues if you hit a fault handler for a non-stack location while the
+			// stack has not yet been unguarded (see test_regular_fault_on_new_stack).  So we add garbage values to TIB
+			// stack extents to fix things up.
 
-		// In normal, non-test code, this TIB manipulation happens in interop.s
-		unsafe {
-			asm!("mov {}, gs:0x08", out(reg) res.stack_top);
-			asm!("mov {}, gs:0x10", out(reg) res.stack_bottom);
-			asm!("mov gs:0x08, {}", in(reg) -1isize);
-			asm!("mov gs:0x10, {}", in(reg) 0isize);
+			// In normal, non-test code, this TIB manipulation happens in interop.s
+			unsafe {
+				asm!("mov {}, gs:0x08", out(reg) res.stack_top);
+				asm!("mov {}, gs:0x10", out(reg) res.stack_bottom);
+				asm!("mov gs:0x08, {}", in(reg) -1isize);
+				asm!("mov gs:0x10, {}", in(reg) 0isize);
+			}
+			res
 		}
-		res
+		#[cfg(not(target_arch = "x86_64"))]
+		{
+			TibSave {}
+		}
 	}
 }
 impl Drop for TibSave {
 	fn drop(&mut self) {
+		#[cfg(target_arch = "x86_64")]
 		unsafe {
 			asm!("mov gs:0x08, {}", in(reg) self.stack_top);
 			asm!("mov gs:0x10, {}", in(reg) self.stack_bottom);
@@ -139,19 +150,38 @@ fn test_stack() -> TestResult {
 		b.activate();
 		b.mmap_fixed(addr, Protection::RW, true)?;
 		let ptr = b.addr.slice_mut();
-		let mut i = 0;
 
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
-		ptr[i] = 0x50 ; i += 1; // push rax
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
-		ptr[i] = 0xb0 ; i += 1; ptr[i] = 0x2a ; i += 1; // mov al,0x2a
-		ptr[i] = 0xc3 ; // ret 
+		#[cfg(target_arch = "x86_64")]
+		{
+			let mut i = 0;
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
+			ptr[i] = 0x50 ; i += 1; // push rax
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
+			ptr[i] = 0xb0 ; i += 1; ptr[i] = 0x2a ; i += 1; // mov al,0x2a
+			ptr[i] = 0xc3 ; // ret
+		}
+		#[cfg(target_arch = "aarch64")]
+		{
+			let code: [u32; 7] = [
+				0x910003e9, // mov x9, sp
+				0x9100001f, // mov sp, x0
+				0xd10043ff, // sub sp, sp, #16
+				0xf90007e9, // str x9, [sp, #8]
+				0x9100013f, // mov sp, x9
+				0x52800540, // mov w0, #42
+				0xd65f03c0, // ret
+			];
+			std::ptr::copy_nonoverlapping(code.as_ptr() as *const u8, ptr.as_mut_ptr(), code.len() * 4);
+		}
 
 		b.mprotect(AddressRange { start: 0x36f00000000, size: 0x1000 }, Protection::RX)?;
 		b.mprotect(AddressRange { start: 0x36f00008000, size: 0x8000 }, Protection::RWStack)?;
 		let tmp_rsp = addr.end();
+		#[cfg(target_arch = "x86_64")]
 		let res = transmute::<usize, extern "sysv64" fn(rsp: usize) -> u8>(addr.start)(tmp_rsp);
+		#[cfg(target_arch = "aarch64")]
+		let res = transmute::<usize, extern "C" fn(rsp: usize) -> u8>(addr.start)(tmp_rsp);
 		assert_eq!(res, 42);
 
 		b.deactivate();
@@ -160,8 +190,13 @@ fn test_stack() -> TestResult {
 		b.get_stack_dirty();
 
 		assert!(b.pages[0].dirty);
-		assert!(!b.pages[1].dirty);
-		assert!(!b.pages[14].dirty);
+		if group_pages() == 1 {
+			assert!(!b.pages[1].dirty);
+			assert!(!b.pages[14].dirty);
+		} else if group_pages() <= 4 {
+			assert!(!b.pages[4].dirty);
+			assert!(!b.pages[11].dirty);
+		}
 		assert!(b.pages[15].dirty);
 		
 		let real_rsp = isize::from_le_bytes(ptr[addr.size - 8..].try_into().unwrap());
@@ -182,29 +217,49 @@ fn test_regular_fault_on_new_stack() -> TestResult {
 		b.activate();
 		b.mmap_fixed(addr, Protection::RW, true)?;
 		let ptr = b.addr.slice_mut();
-		let mut i = 0;
 
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
-		// Important:  Intentionally make no writes or reads from our stack area before tripping this access violation.
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0x06 ; i += 1; // mov [rsi],rax
-		ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
-		ptr[i] = 0xc3 ; // ret 
+		#[cfg(target_arch = "x86_64")]
+		{
+			let mut i = 0;
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
+			// Important:  Intentionally make no writes or reads from our stack area before tripping this access violation.
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0x06 ; i += 1; // mov [rsi],rax
+			ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
+			ptr[i] = 0xc3 ; // ret
+		}
+		#[cfg(target_arch = "aarch64")]
+		{
+			let code: [u32; 6] = [
+				0x910003e9, // mov x9, sp
+				0x9100001f, // mov sp, x0
+				0xf9000029, // str x9, [x1]
+				0x9100013f, // mov sp, x9
+				0xaa0903e0, // mov x0, x9
+				0xd65f03c0, // ret
+			];
+			std::ptr::copy_nonoverlapping(code.as_ptr() as *const u8, ptr.as_mut_ptr(), code.len() * 4);
+		}
 
 		b.mprotect(AddressRange { start: 0x36f00000000, size: 0x1000 }, Protection::RX)?;
 		b.mprotect(AddressRange { start: 0x36f00001000, size: 0x1000 }, Protection::RW)?;
 		b.mprotect(AddressRange { start: 0x36f00008000, size: 0x8000 }, Protection::RWStack)?;
 		let tmp_rsp = addr.end();
 		let dest_ptr: usize = 0x36f00001000;
+		#[cfg(target_arch = "x86_64")]
 		let res = transmute::<_, extern "sysv64" fn(rsp: usize, dest: usize) -> isize>(addr.start)(tmp_rsp, dest_ptr);
+		#[cfg(target_arch = "aarch64")]
+		let res = transmute::<_, extern "C" fn(rsp: usize, dest: usize) -> isize>(addr.start)(tmp_rsp, dest_ptr);
 
 		b.get_stack_dirty();
 
 		assert!(b.pages[0].dirty);
 		assert!(b.pages[1].dirty);
-		assert!(!b.pages[2].dirty);
-		// assert!(!b.pages[14].dirty);
-		// assert!(b.pages[15].dirty);
+		if group_pages() == 1 {
+			assert!(!b.pages[2].dirty);
+		} else if group_pages() <= 4 {
+			assert!(!b.pages[4].dirty);
+		}
 
 		let real_rsp = *transmute::<_, *mut isize>(dest_ptr);
 		let current_rsp = &real_rsp as *const isize as isize;
@@ -247,9 +302,9 @@ fn test_state_basic() -> TestResult {
 		let mut state1 = Vec::new();
 		b.save_state(&mut state1)?;
 
-		// two pages should be in the state
+		// two pages should be in the state (or up to group_pages() on larger host pages)
 		assert!(state1.len() > 0x2000);
-		assert!(state1.len() < 0x3000);
+		assert!(state1.len() < 0x1000 * (std::cmp::max(2, group_pages()) + 1));
 
 		b.load_state(&mut state0.as_slice())?;
 
@@ -340,26 +395,46 @@ fn test_thready_stack() -> TestResult {
 				b.mprotect(AddressRange { start: addr.start + PAGESIZE, size: PAGESIZE * 7 }, Protection::RWStack)?;
 
 				let ptr = b.addr.slice_mut();
-				let mut i = 0;
-	
-				ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
-				ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
-				ptr[i] = 0x50 ; i += 1; // push rax
-				ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
-				ptr[i] = 0xb0 ; i += 1; ptr[i] = 0x2a ; i += 1; // mov al,0x2a
-				ptr[i] = 0xc3 ; // ret 
+				#[cfg(target_arch = "x86_64")]
+				{
+					let mut i = 0;
+					ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xe0 ; i += 1; // mov rax,rsp
+					ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xfc ; i += 1; // mov rsp,rdi
+					ptr[i] = 0x50 ; i += 1; // push rax
+					ptr[i] = 0x48 ; i += 1; ptr[i] = 0x89 ; i += 1; ptr[i] = 0xc4 ; i += 1; // mov rsp,rax
+					ptr[i] = 0xb0 ; i += 1; ptr[i] = 0x2a ; i += 1; // mov al,0x2a
+					ptr[i] = 0xc3 ; // ret
+				}
+				#[cfg(target_arch = "aarch64")]
+				{
+					let code: [u32; 7] = [
+						0x910003e9, // mov x9, sp
+						0x9100001f, // mov sp, x0
+						0xd10043ff, // sub sp, sp, #16
+						0xf90007e9, // str x9, [sp, #8]
+						0x9100013f, // mov sp, x9
+						0x52800540, // mov w0, #42
+						0xd65f03c0, // ret
+					];
+					std::ptr::copy_nonoverlapping(code.as_ptr() as *const u8, ptr.as_mut_ptr(), code.len() * 4);
+				}
 
 				b.seal()?;
 
 				assert!(!b.pages[0].dirty);
 				assert!(!b.pages[7].dirty);
 				let tmp_rsp = addr.end();
+				#[cfg(target_arch = "x86_64")]
 				let res = transmute::<usize, extern "sysv64" fn(rsp: usize) -> u8>(addr.start)(tmp_rsp);
+				#[cfg(target_arch = "aarch64")]
+				let res = transmute::<usize, extern "C" fn(rsp: usize) -> u8>(addr.start)(tmp_rsp);
 				assert_eq!(res, 42);
 
 				b.get_stack_dirty();
 	
-				assert!(!b.pages[0].dirty);
+				if group_pages() <= 4 {
+					assert!(!b.pages[0].dirty);
+				}
 				assert!(b.pages[7].dirty);
 
 				Ok(())

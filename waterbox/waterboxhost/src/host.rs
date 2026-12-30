@@ -196,7 +196,7 @@ impl IStateable for WaterboxHost {
 
 fn unimp(nr: SyscallNumber) -> SyscallResult {
 	eprintln!("Stopped on unimplemented syscall {}", lookup_syscall(&nr));
-	std::intrinsics::breakpoint();
+	crate::breakpoint();
 	Err(ENOSYS)
 }
 
@@ -239,10 +239,26 @@ fn arg_to_statbuff<'a>(arg: usize) -> &'a mut KStat {
 	unsafe { &mut *(arg as *mut KStat) }
 }
 
+#[cfg(target_arch = "x86_64")]
 extern "sysv64" fn syscall(
-	a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, _a6: usize,
+	a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize,
 	nr: SyscallNumber, h: &mut WaterboxHost
 ) -> SyscallReturn {
+	syscall_ret_val(syscall_impl(a1, a2, a3, a4, a5, a6, nr, h))
+}
+
+#[cfg(target_arch = "aarch64")]
+extern "C" fn syscall(
+	a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize,
+	nr: SyscallNumber, h: &mut WaterboxHost
+) -> SyscallReturn {
+	syscall_ret_val(syscall_impl(a1, a2, a3, a4, a5, a6, nr, h))
+}
+
+fn syscall_impl(
+	a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize,
+	nr: SyscallNumber, h: &mut WaterboxHost
+) -> Result<usize, SyscallError> {
 	match nr {
 		NR_MMAP => {
 			let mut prot = arg_to_prot(a3)?;
@@ -251,57 +267,54 @@ extern "sysv64" fn syscall(
 				// anonymous + private is easy
 				// anonymous by itself is hard
 				// nothing needs either right now
-				return syscall_err(EOPNOTSUPP)
+				return Err(EOPNOTSUPP)
 			}
 			if flags & 0xf00 != 0 {
 				// various unsupported flags
-				return syscall_err(EOPNOTSUPP)
+				return Err(EOPNOTSUPP)
 			}
 			if flags & MAP_STACK != 0 {
 				if prot == Protection::RW {
 					prot = Protection::RWStack;
 				} else {
-					return syscall_err(EINVAL) // stacks must be readable and writable
+					return Err(EINVAL) // stacks must be readable and writable
 				}
 			}
 			let no_replace = flags & MAP_FIXED_NOREPLACE != 0;
 			let arena_addr = h.layout.mmap;
-			let res = h.memory_block.mmap(AddressRange { start: a1, size: a2 }, prot, arena_addr, no_replace)?;
-			syscall_ok(res)
+			h.memory_block.mmap(AddressRange { start: a1, size: a2 }, prot, arena_addr, no_replace)
 		},
 		NR_MREMAP => {
 			let arena_addr = h.layout.mmap;
-			let res = h.memory_block.mremap(AddressRange { start: a1, size: a2 }, a3, arena_addr)?;
-			syscall_ok(res)
+			h.memory_block.mremap(AddressRange { start: a1, size: a2 }, a3, arena_addr)
 		},
 		NR_MPROTECT => {
 			let prot = arg_to_prot(a3)?;
-			let res = h.memory_block.mprotect(AddressRange { start: a1, size: a2 }, prot);
-			syscall_ret(res)
+			h.memory_block.mprotect(AddressRange { start: a1, size: a2 }, prot).map(|()| 0)
 		},
-		NR_MUNMAP => syscall_ret(h.memory_block.munmap(AddressRange { start: a1, size: a2 })),
+		NR_MUNMAP => h.memory_block.munmap(AddressRange { start: a1, size: a2 }).map(|()| 0),
 		NR_MADVISE => {
 			match a3 {
-				MADV_DONTNEED => syscall_ret(h.memory_block.madvise_dontneed(AddressRange { start: a1, size: a2 })),
-				_ => syscall_ok(0),
+				MADV_DONTNEED => h.memory_block.madvise_dontneed(AddressRange { start: a1, size: a2 }).map(|()| 0),
+				_ => Ok(0),
 			}
 		},
 		NR_STAT => {
 			let name = arg_to_str(a1)?;
-			syscall_ret(h.fs.stat(&name, arg_to_statbuff(a2)))
+			h.fs.stat(&name, arg_to_statbuff(a2)).map(|()| 0)
 		},
 		NR_FSTAT => {
-			syscall_ret(h.fs.fstat(arg_to_fd(a1)?, arg_to_statbuff(a2)))
+			h.fs.fstat(arg_to_fd(a1)?, arg_to_statbuff(a2)).map(|()| 0)
 		},
-		NR_IOCTL => syscall_ok(0),
+		NR_IOCTL => Ok(0),
 		NR_READ => {
 			unsafe {
-				syscall_ret_i64(h.fs.read(arg_to_fd(a1)?, std::slice::from_raw_parts_mut(a2 as *mut u8, a3)))
+				h.fs.read(arg_to_fd(a1)?, std::slice::from_raw_parts_mut(a2 as *mut u8, a3)).map(|v| v as usize)
 			}
 		},
 		NR_WRITE => {
 			unsafe {
-				syscall_ret_i64(h.fs.write(arg_to_fd(a1)?, std::slice::from_raw_parts(a2 as *const u8, a3)))
+				h.fs.write(arg_to_fd(a1)?, std::slice::from_raw_parts(a2 as *const u8, a3)).map(|v| v as usize)
 			}
 		},
 		NR_READV => {
@@ -314,7 +327,7 @@ extern "sysv64" fn syscall(
 						ret += h.fs.read(fd, io.slice_mut())?;
 					}
 				}
-				syscall_ok(ret as usize)
+				Ok(ret as usize)
 			}
 		},
 		NR_WRITEV => {
@@ -327,23 +340,23 @@ extern "sysv64" fn syscall(
 						ret += h.fs.write(fd, io.slice())?;
 					}
 				}
-				syscall_ok(ret as usize)
+				Ok(ret as usize)
 			}
 		},
 		NR_OPEN => {
-			syscall_ret_val(h.fs.open(&arg_to_str(a1)?, a2 as i32, a3 as i32).map(|x| x.0 as usize))
+			h.fs.open(&arg_to_str(a1)?, a2 as i32, a3 as i32).map(|x| x.0 as usize)
 		},
-		NR_CLOSE => syscall_ret(h.fs.close(arg_to_fd(a1)?)),
-		NR_LSEEK => syscall_ret_i64(h.fs.seek(arg_to_fd(a1)?, a2 as i64, a3 as i32)),
-		NR_TRUNCATE => syscall_ret(h.fs.truncate(&arg_to_str(a1)?, a2 as i64)),
-		NR_FTRUNCATE => syscall_ret(h.fs.ftruncate(arg_to_fd(a1)?, a2 as i64)),
+		NR_CLOSE => h.fs.close(arg_to_fd(a1)?).map(|()| 0),
+		NR_LSEEK => h.fs.seek(arg_to_fd(a1)?, a2 as i64, a3 as i32).map(|v| v as usize),
+		NR_TRUNCATE => h.fs.truncate(&arg_to_str(a1)?, a2 as i64).map(|()| 0),
+		NR_FTRUNCATE => h.fs.ftruncate(arg_to_fd(a1)?, a2 as i64).map(|()| 0),
 		NR_CLOCK_GETTIME => {
 			let ts = a2 as *mut TimeSpec;
 			unsafe {
 				(*ts).tv_sec = 1495889068;
 				(*ts).tv_nsec = 0;
 			}
-			syscall_ok(0)
+			Ok(0)
 		},
 		NR_BRK => {
 			// TODO: This could be done on the C side
@@ -368,73 +381,87 @@ extern "sysv64" fn syscall(
 				old
 			};
 			h.program_break = res;
-			syscall_ok(res)
+			Ok(res)
 		},
 		NR_WBX_CLONE => {
-			syscall_ret_val(
-				h.threads
-					.spawn(
-						&mut h.memory_block, 
-						a1, 
-						a2, 
-						a3,
-						a4,
-						a5 as *mut u32,
-					)
-					.map(|tid| tid as usize)
-			)
+			h.threads
+				.spawn(
+					&mut h.memory_block, 
+					a1, 
+					a2, 
+					a3,
+					a4,
+					a5 as *mut u32,
+					a6,
+				)
+				.map(|tid| tid as usize)
 		},
 		NR_EXIT => {
-			h.threads.exit(&mut h.context)
+			h.threads.exit(&mut h.context).into_result()
 		},
 		NR_FUTEX => {
 			let op = a2 as i32 & !FUTEX_PRIVATE;
 			match op {
 				FUTEX_WAIT => {
-					h.threads.futex_wait(&mut h.context, a1, a3 as u32)
+					h.threads.futex_wait(&mut h.context, a1, a3 as u32).into_result()
 				},
 				// int *uaddr, int futex_op, int val,
 				// const struct timespec *timeout,   /* or: uint32_t val2 */
 				// int *uaddr2, int val3
 				FUTEX_WAKE => {
-					syscall_ok(h.threads.futex_wake(a1, a3 as u32))
+					Ok(h.threads.futex_wake(a1, a3 as u32))
 				},
 				FUTEX_REQUEUE => {
-					syscall_ret_val(
-						h.threads.futex_requeue(
-							a1,
-							a5,
-							a3 as u32,
-							a4 as u32
-						)
+					h.threads.futex_requeue(
+						a1,
+						a5,
+						a3 as u32,
+						a4 as u32
 					)
 				},
 				FUTEX_UNLOCK_PI => {
-					h.threads.futex_unlock_pi(&mut h.context, a1)
+					h.threads.futex_unlock_pi(&mut h.context, a1).into_result()
 				},
 				FUTEX_LOCK_PI => {
-					h.threads.futex_lock_pi(&mut h.context, a1)
+					h.threads.futex_lock_pi(&mut h.context, a1).into_result()
 				},
-				_ => syscall_err(ENOSYS),
+				_ => Err(ENOSYS),
 			}
 		},
-		NR_SET_THREAD_AREA => syscall_err(ENOSYS), // musl handles this in userspace
-		NR_SET_TID_ADDRESS => syscall_ok(h.threads.set_tid_address(a1) as usize),
-		NR_GETTID => syscall_ok(h.threads.get_tid() as usize),
+		NR_SET_THREAD_AREA => {
+			#[cfg(target_arch = "aarch64")]
+			{
+				// On aarch64, the host owns the guest thread pointer and publishes it
+				// to TP_SLOT (0x36ef0000000) on syscall return.
+				h.context.thread_area = a1;
+				Ok(0)
+			}
+			#[cfg(not(target_arch = "aarch64"))]
+			{
+				Err(ENOSYS) // x86_64 musl handles this in userspace
+			}
+		},
+		NR_SET_TID_ADDRESS => Ok(h.threads.set_tid_address(a1) as usize),
+		NR_GETTID => Ok(h.threads.get_tid() as usize),
 		NR_RT_SIGPROCMASK => {
-			// we don't (nor ever plan to?) deliver any signals to guests, so...
-			syscall_ok(0)
+			if a1 == 0xFFFFFFFF {
+				// aarch64 libunwind probes sigprocmask with how == 0xFFFFFFFF expecting EINVAL/EFAULT
+				Err(EINVAL)
+			} else {
+				// we don't (nor ever plan to?) deliver any signals to guests, so...
+				Ok(0)
+			}
 		},
 		NR_SCHED_YIELD => {
-			h.threads.yield_any(&mut h.context)
+			h.threads.yield_any(&mut h.context).into_result()
 		},
 		NR_NANOSLEEP | NR_CLOCK_NANOSLEEP => {
 			// We'll never be interrupted by signals, and isolate guest time from real time,
 			// so don't need to examine the arguments here and can just treat this as another yield
-			h.threads.yield_any(&mut h.context)
+			h.threads.yield_any(&mut h.context).into_result()
 		},
-		NR_GETPID => syscall_ok(1),
-		NR_GETPPID => syscall_ok(1),
-		_ => syscall_ret(unimp(nr)),
+		NR_GETPID => Ok(1),
+		NR_GETPPID => Ok(1),
+		_ => unimp(nr).map(|()| 0),
 	}
 }

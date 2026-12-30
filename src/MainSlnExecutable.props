@@ -15,7 +15,11 @@
 		<!-- This also doesn't actually change where the executable is output, rather it's just a hint to the IDE to know where the executable is (since we move it). -->
 		<TargetPath>$(ExecFilesDest)$(TargetFileName)</TargetPath>
 	</PropertyGroup>
-	<ItemGroup>
+	<ItemGroup Condition=" '$(OS)' != 'Windows_NT' AND '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64' ">
+		<None Include="$(MSBuildProjectDirectory)/../../Assets/**/*.*" Exclude="$(MSBuildProjectDirectory)/../../Assets/dll/*.so;$(MSBuildProjectDirectory)/../../Assets/dll/*.wbx.zst" LinkBase=".." CopyToOutputDirectory="PreserveNewest" />
+		<Arm64NativeAssets Include="$(MSBuildProjectDirectory)/../../Dist/arm64/*" />
+	</ItemGroup>
+	<ItemGroup Condition=" '$(OS)' == 'Windows_NT' OR '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' != 'Arm64' ">
 		<!-- This is somewhat wasteful for DiscoHawk, but it still relies on some unmanaged libraries
 			Note that LinkBase is simply something added to OutputPath, it doesn't replace it -->
 		<None Include="$(MSBuildProjectDirectory)/../../Assets/**/*.*" LinkBase=".." CopyToOutputDirectory="PreserveNewest" />
@@ -36,6 +40,7 @@
 		<Move SourceFiles="@(ExecFilesFromExecProj)" DestinationFiles="@(ExecFilesFromExecProj->Replace('BizHawk.Client.', ''))" />
 		<Move SourceFiles="@(ExecFilesFromExecProj->Replace('BizHawk.Client.', ''))" DestinationFolder="$(ExecFilesDest)" />
 		<Move SourceFiles="@(ExecConfigFilesFromExecProj)" DestinationFolder="$(ExecFilesDest)" />
+		<Copy SourceFiles="@(Arm64NativeAssets)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition=" '@(Arm64NativeAssets)' != '' " />
 		<MakeDir Directories="@(EmptyDirsToCreate)" />
 		<Touch Files="@(EmptyDirsToCreate->Combine('.keep'))" AlwaysCreate="true" />
 	</Target>
