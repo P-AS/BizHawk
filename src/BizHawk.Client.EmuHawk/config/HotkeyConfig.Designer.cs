@@ -199,6 +199,7 @@
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
 			this.CancelButton = this.IDB_CANCEL;
 			this.ClientSize = new System.Drawing.Size(783, 463);
+			this.MinimumSize = new System.Drawing.Size(700, 420);
 			this.Controls.Add(this.MiscButton);
 			this.Controls.Add(this.label3);
 			this.Controls.Add(this.label2);

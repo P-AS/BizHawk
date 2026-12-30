@@ -56,6 +56,7 @@
 			// 
 			// btnDownload
 			// 
+			this.btnDownload.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.btnDownload.Location = new System.Drawing.Point(9, 171);
 			this.btnDownload.Name = "btnDownload";
 			this.btnDownload.Size = new System.Drawing.Size(186, 23);
@@ -66,6 +67,9 @@
 			// 
 			// textBox1
 			// 
+			this.textBox1.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.textBox1.Location = new System.Drawing.Point(9, 12);
 			this.textBox1.Multiline = true;
 			this.textBox1.Name = "textBox1";
@@ -76,13 +80,13 @@
 			// 
 			// label3
 			// 
-			this.label3.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label3.Location = new System.Drawing.Point(6, 50);
 			this.label3.MaximumSize = new System.Drawing.Size(260, 0);
 			this.label3.Name = "label3";
 			// 
 			// linkLabel1
 			// 
+			this.linkLabel1.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.linkLabel1.AutoSize = true;
 			this.linkLabel1.Location = new System.Drawing.Point(713, 149);
 			this.linkLabel1.Name = "linkLabel1";
@@ -94,6 +98,8 @@
 			// 
 			// progressBar1
 			// 
+			this.progressBar1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.progressBar1.Location = new System.Drawing.Point(201, 170);
 			this.progressBar1.Name = "progressBar1";
 			this.progressBar1.Size = new System.Drawing.Size(186, 23);
@@ -106,6 +112,8 @@
 			// 
 			// txtLocation
 			// 
+			this.txtLocation.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.txtLocation.Location = new System.Drawing.Point(95, 116);
 			this.txtLocation.Name = "txtLocation";
 			this.txtLocation.ReadOnly = true;
@@ -115,6 +123,7 @@
 			// 
 			// label1
 			// 
+			this.label1.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label1.AutoSize = true;
 			this.label1.Location = new System.Drawing.Point(9, 119);
 			this.label1.Name = "label1";
@@ -124,6 +133,7 @@
 			// 
 			// label2
 			// 
+			this.label2.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label2.AutoSize = true;
 			this.label2.Location = new System.Drawing.Point(57, 142);
 			this.label2.Name = "label2";
@@ -133,6 +143,8 @@
 			// 
 			// txtUrl
 			// 
+			this.txtUrl.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.txtUrl.Location = new System.Drawing.Point(95, 142);
 			this.txtUrl.Name = "txtUrl";
 			this.txtUrl.ReadOnly = true;
@@ -156,10 +168,8 @@
 			this.Controls.Add(this.textBox1);
 			this.Controls.Add(this.btnCancel);
 			this.Controls.Add(this.label3);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
-			this.MinimumSize = new System.Drawing.Size(300, 160);
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+			this.MinimumSize = new System.Drawing.Size(450, 206);
 			this.Name = "DownloaderForm";
 			this.ShowIcon = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

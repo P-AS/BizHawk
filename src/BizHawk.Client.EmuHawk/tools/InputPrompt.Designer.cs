@@ -42,7 +42,8 @@
 			// 
 			// PromptBox
 			// 
-			this.PromptBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+			this.PromptBox.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.PromptBox.Location = new System.Drawing.Point(36, 25);
 			this.PromptBox.Name = "PromptBox";
 			this.PromptBox.Size = new System.Drawing.Size(164, 20);
@@ -51,7 +52,7 @@
 			// 
 			// OK
 			// 
-			this.OK.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+			this.OK.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.OK.Location = new System.Drawing.Point(36, 67);
 			this.OK.Name = "OK";
 			this.OK.Size = new System.Drawing.Size(75, 23);
@@ -62,7 +63,7 @@
 			// 
 			// Cancel
 			// 
-			this.Cancel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+			this.Cancel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.Cancel.DialogResult = System.Windows.Forms.DialogResult.Cancel;
 			this.Cancel.Location = new System.Drawing.Point(125, 67);
 			this.Cancel.Name = "Cancel";
@@ -84,9 +85,7 @@
 			this.Controls.Add(this.OK);
 			this.Controls.Add(this.PromptBox);
 			this.Controls.Add(this.PromptLabel);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedSingle;
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
 			this.MinimumSize = new System.Drawing.Size(241, 138);
 			this.Name = "InputPrompt";
 			this.ShowIcon = false;

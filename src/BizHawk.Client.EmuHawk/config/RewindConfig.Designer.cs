@@ -565,9 +565,8 @@
 			this.Controls.Add(this.groupBox4);
 			this.Controls.Add(this.Cancel);
 			this.Controls.Add(this.OK);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+			this.MinimumSize = new System.Drawing.Size(741, 505);
 			this.Name = "RewindConfig";
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
 			this.Text = "Rewind & Savestate Configuration";

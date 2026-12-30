@@ -51,6 +51,8 @@
             // 
             // MessageTypeBox
             // 
+            this.MessageTypeBox.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
             this.MessageTypeBox.Location = new System.Drawing.Point(12, 12);
             this.MessageTypeBox.Name = "MessageTypeBox";
             this.MessageTypeBox.Size = new System.Drawing.Size(177, 211);
@@ -100,6 +102,9 @@
             // 
             // MessageEditor
             // 
+            this.MessageEditor.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
             this.MessageEditor.Location = new System.Drawing.Point(195, 12);
             this.MessageEditor.Name = "MessageEditor";
             this.MessageEditor.Size = new System.Drawing.Size(310, 256);
@@ -119,8 +124,8 @@
             this.Controls.Add(this.ColorBox);
             this.Controls.Add(this.MessageTypeBox);
             this.Controls.Add(this.OK);
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.SizableToolWindow;
-            this.MinimumSize = new System.Drawing.Size(404, 375);
+            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+            this.MinimumSize = new System.Drawing.Size(512, 446);
             this.Name = "MessageConfig";
             this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

@@ -520,6 +520,7 @@
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
 			this.CancelButton = this.CancelBtn;
 			this.ClientSize = new System.Drawing.Size(418, 424);
+			this.MinimumSize = new System.Drawing.Size(418, 424);
 			this.Controls.Add(this.tabControl1);
 			this.Controls.Add(this.CancelBtn);
 			this.Controls.Add(this.OkBtn);

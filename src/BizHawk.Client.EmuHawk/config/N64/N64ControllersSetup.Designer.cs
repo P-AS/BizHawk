@@ -112,9 +112,8 @@
 			this.Controls.Add(this.ControllerSetting1);
 			this.Controls.Add(this.CancelBtn);
 			this.Controls.Add(this.OkBtn);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedSingle;
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+			this.MinimumSize = new System.Drawing.Size(307, 180);
 			this.Name = "N64ControllersSetup";
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
 			this.Text = "Controller Settings";

@@ -482,9 +482,8 @@
 			this.Controls.Add(this.dtpInitialTime);
 			this.Controls.Add(this.btnCancel);
 			this.Controls.Add(this.btnOk);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+			this.MinimumSize = new System.Drawing.Size(304, 470);
 			this.Name = "BSNESOptions";
 			this.ShowIcon = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

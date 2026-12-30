@@ -92,7 +92,7 @@
 			// 
 			// DefaultsBtn
 			// 
-			this.DefaultsBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
+			this.DefaultsBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
 			this.DefaultsBtn.Location = new System.Drawing.Point(165, 12);
 			this.DefaultsBtn.Name = "DefaultsBtn";
 			this.DefaultsBtn.Size = new System.Drawing.Size(60, 23);
@@ -108,6 +108,7 @@
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
 			this.CancelButton = this.CancelBtn;
 			this.ClientSize = new System.Drawing.Size(237, 147);
+			this.MinimumSize = new System.Drawing.Size(237, 147);
 			this.Controls.Add(this.DefaultsBtn);
 			this.Controls.Add(this.label2);
 			this.Controls.Add(this.label1);

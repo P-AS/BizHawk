@@ -37,6 +37,7 @@
 			// 
 			// btnClose
 			// 
+			this.btnClose.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.btnClose.DialogResult = System.Windows.Forms.DialogResult.OK;
 			this.btnClose.Location = new System.Drawing.Point(347, 239);
 			this.btnClose.Name = "btnClose";
@@ -47,6 +48,7 @@
 			// 
 			// btnHash
 			// 
+			this.btnHash.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.btnHash.Location = new System.Drawing.Point(27, 239);
 			this.btnHash.Name = "btnHash";
 			this.btnHash.Size = new System.Drawing.Size(75, 23);
@@ -57,6 +59,9 @@
 			// 
 			// txtHashes
 			// 
+			this.txtHashes.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
 			this.txtHashes.Font = new System.Drawing.Font("Courier New", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 			this.txtHashes.Location = new System.Drawing.Point(27, 51);
 			this.txtHashes.Multiline = true;
@@ -67,6 +72,7 @@
 			// 
 			// label1
 			// 
+			this.label1.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label1.Location = new System.Drawing.Point(24, 211);
 			this.label1.Name = "label1";
 			this.label1.Text = "Sorry, this is gonna freeze while it hashes";
@@ -90,8 +96,7 @@
 			this.Controls.Add(this.txtHashes);
 			this.Controls.Add(this.btnHash);
 			this.Controls.Add(this.btnClose);
-			this.MaximizeBox = false;
-			this.MinimizeBox = false;
+			this.MinimumSize = new System.Drawing.Size(446, 276);
 			this.Name = "PSXHashDiscs";
 			this.ResumeLayout(false);
 			this.PerformLayout();

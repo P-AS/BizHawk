@@ -90,7 +90,6 @@
 			// 
 			// HelpBtn
 			// 
-			this.HelpBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.HelpBtn.Location = new System.Drawing.Point(12, 177);
 			this.HelpBtn.Name = "HelpBtn";
 			this.HelpBtn.Size = new System.Drawing.Size(23, 23);
@@ -125,7 +124,6 @@
 			// 
 			// InfoLabel
 			// 
-			this.InfoLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.InfoLabel.Location = new System.Drawing.Point(41, 182);
 			this.InfoLabel.Name = "InfoLabel";
 			this.InfoLabel.Text = "The current board has no custom properties";
@@ -169,7 +167,7 @@
 			this.Controls.Add(this.HelpBtn);
 			this.Controls.Add(this.CancelBtn);
 			this.Controls.Add(this.OkBtn);
-			this.MinimumSize = new System.Drawing.Size(210, 150);
+			this.MinimumSize = new System.Drawing.Size(373, 300);
 			this.Name = "NESSyncSettingsForm";
 			this.ShowIcon = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

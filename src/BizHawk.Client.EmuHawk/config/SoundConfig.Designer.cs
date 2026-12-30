@@ -95,6 +95,8 @@
 			// 
 			// grpSoundVol
 			// 
+			this.grpSoundVol.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
 			this.grpSoundVol.Controls.Add(this.nudRWFF);
 			this.grpSoundVol.Controls.Add(this.cbEnableRWFF);
 			this.grpSoundVol.Controls.Add(this.tbRWFF);
@@ -112,6 +114,7 @@
 			// 
 			// nudRWFF
 			// 
+			this.nudRWFF.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.nudRWFF.Location = new System.Drawing.Point(58, 223);
 			this.nudRWFF.Name = "nudRWFF";
 			this.nudRWFF.Size = new System.Drawing.Size(45, 20);
@@ -131,6 +134,8 @@
 			// 
 			// tbRWFF
 			// 
+			this.tbRWFF.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
 			this.tbRWFF.LargeChange = 10;
 			this.tbRWFF.Location = new System.Drawing.Point(64, 53);
 			this.tbRWFF.Maximum = 100;
@@ -143,20 +148,20 @@
 			// 
 			// label2
 			// 
-			this.label2.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label2.Location = new System.Drawing.Point(56, 42);
 			this.label2.Name = "label2";
 			this.label2.Text = "RW && FF";
 			// 
 			// label1
 			// 
-			this.label1.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label1.Location = new System.Drawing.Point(6, 42);
 			this.label1.Name = "label1";
 			this.label1.Text = "Normal";
 			// 
 			// tbNormal
 			// 
+			this.tbNormal.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
 			this.tbNormal.LargeChange = 10;
 			this.tbNormal.Location = new System.Drawing.Point(8, 53);
 			this.tbNormal.Maximum = 100;
@@ -169,6 +174,7 @@
 			// 
 			// nudNormal
 			// 
+			this.nudNormal.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.nudNormal.Location = new System.Drawing.Point(5, 223);
 			this.nudNormal.Name = "nudNormal";
 			this.nudNormal.Size = new System.Drawing.Size(45, 20);
@@ -218,6 +224,7 @@
 			// 
 			// grpOutputMethod
 			// 
+			this.grpOutputMethod.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
 			this.grpOutputMethod.Controls.Add(this.rbOutputMethodOpenAL);
 			this.grpOutputMethod.Controls.Add(this.rbOutputMethodXAudio2);
 			this.grpOutputMethod.Location = new System.Drawing.Point(292, 12);
@@ -274,7 +281,6 @@
 			// 
 			// label3
 			// 
-			this.label3.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.label3.Location = new System.Drawing.Point(161, 35);
 			this.label3.Name = "label3";
 			this.label3.Text = "Controls whether cores\neven generate audio.";
@@ -298,8 +304,8 @@
 			this.Controls.Add(this.grpSoundVol);
 			this.Controls.Add(this.OK);
 			this.Controls.Add(this.Cancel);
-			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-			this.MinimumSize = new System.Drawing.Size(279, 259);
+			this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+			this.MinimumSize = new System.Drawing.Size(404, 279);
 			this.Name = "SoundConfig";
 			this.ShowIcon = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
