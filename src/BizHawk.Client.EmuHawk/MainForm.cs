@@ -4508,7 +4508,7 @@ namespace BizHawk.Client.EmuHawk
 			bool maySelectMultiple = false,
 			string/*?*/ windowTitle = null)
 		{
-			using OpenFileDialog ofd = new()
+			using OpenFilePicker ofd = new()
 			{
 				FileName = initFileName ?? string.Empty,
 				Filter = filterStr ?? string.Empty,
@@ -4533,7 +4533,7 @@ namespace BizHawk.Client.EmuHawk
 			string/*?*/ initFileName,
 			bool muteOverwriteWarning)
 		{
-			using SaveFileDialog sfd = new()
+			using SaveFilePicker sfd = new()
 			{
 				DefaultExt = fileExt ?? string.Empty,
 				FileName = initFileName ?? string.Empty,
@@ -4554,21 +4554,12 @@ namespace BizHawk.Client.EmuHawk
 		{
 			subtitle ??= string.Empty;
 			initDir = SanitiseForFileDialog(initDir ?? string.Empty);
-			if (OSTailoredCode.IsUnixHost)
+			using FolderBrowserEx f = new()
 			{
-				// FolderBrowserEx doesn't work in Mono for obvious reasons
-				using FolderBrowserDialog f = new();
-				f.Description = subtitle;
-				f.SelectedPath = initDir;
-				return f.ShowDialog().IsOk() ? f.SelectedPath : null;
-			}
-			else
-			{
-				using FolderBrowserEx f = new();
-				f.Description = subtitle;
-				f.SelectedPath = initDir;
-				return f.ShowDialog().IsOk() ? f.SelectedPath : null;
-			}
+				Description = subtitle,
+				SelectedPath = initDir,
+			};
+			return dialogParent.ShowDialogWithTempMute(f).IsOk() ? f.SelectedPath : null;
 		}
 
 		public void ShowMessageBox(

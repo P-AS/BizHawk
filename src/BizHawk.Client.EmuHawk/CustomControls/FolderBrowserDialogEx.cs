@@ -28,9 +28,45 @@ namespace BizHawk.Client.EmuHawk
 
 		public string SelectedPath;
 
+		public string CheckBoxLabel;
+
+		public bool CheckBoxChecked;
+
+		public bool CheckBoxShown { get; private set; }
+
+		public static bool CanShowCheckBox => OSTailoredCode.IsUnixHost && PortalFileChooser.CanPickFolders;
+
 		/// <summary>Shows the folder browser dialog box with the specified owner window.</summary>
 		public DialogResult ShowDialog(IWin32Window owner = null)
 		{
+			CheckBoxShown = false;
+			if (OSTailoredCode.IsUnixHost)
+			{
+				var request = new PortalFileChooser.Request
+				{
+					Directory = true,
+					Title = Description,
+					Folder = SelectedPath ?? string.Empty,
+					CheckBoxLabel = CheckBoxLabel,
+					CheckBoxChecked = CheckBoxChecked,
+				};
+				switch (PortalFileChooser.Show(owner, request, out var answer))
+				{
+					case PortalFileChooser.Outcome.Chosen:
+						SelectedPath = answer.Paths[0];
+						CheckBoxShown = answer.CheckBoxChecked is not null;
+						if (answer.CheckBoxChecked is { } ticked) CheckBoxChecked = ticked;
+						return DialogResult.OK;
+					case PortalFileChooser.Outcome.Cancelled:
+						return DialogResult.Cancel;
+				}
+
+				using FolderBrowserDialog toolkit = new() { Description = Description, SelectedPath = SelectedPath ?? string.Empty };
+				var result = toolkit.ShowDialog(owner);
+				if (result is DialogResult.OK) SelectedPath = toolkit.SelectedPath;
+				return result;
+			}
+
 			const int startLocation = 0; // = Desktop CSIDL
 			int Callback(IntPtr hwnd, uint uMsg, IntPtr lParam, IntPtr lpData)
 			{

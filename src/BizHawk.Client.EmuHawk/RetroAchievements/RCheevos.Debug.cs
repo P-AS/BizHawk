@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Forms;
 
 using BizHawk.Client.Common;
 using BizHawk.Common;
@@ -264,7 +263,7 @@ namespace BizHawk.Client.EmuHawk
 		// outputs results in the console
 		public static void DebugHash()
 		{
-			using var ofd = new OpenFileDialog();
+			using var ofd = new OpenFilePicker();
 
 			ofd.CheckFileExists = true;
 			ofd.CheckPathExists = true;

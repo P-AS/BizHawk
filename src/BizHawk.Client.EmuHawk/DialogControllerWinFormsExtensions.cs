@@ -22,6 +22,9 @@ namespace BizHawk.Client.EmuHawk
 		public static DialogResult ShowDialogWithTempMute(this IDialogParent dialogParent, Form dialog)
 			=> dialogParent.DialogController.DoWithTempMute(() => dialog.ShowDialog(dialogParent.AsWinFormsHandle()));
 
+		public static DialogResult ShowDialogWithTempMute(this IDialogParent dialogParent, FilePicker dialog)
+			=> dialogParent.DialogController.DoWithTempMute(() => dialog.ShowDialog(dialogParent.AsWinFormsHandle()));
+
 		public static DialogResult ShowDialogWithTempMute(this IDialogParent dialogParent, FolderBrowserEx dialog)
 			=> dialogParent.DialogController.DoWithTempMute(() => dialog.ShowDialog(dialogParent.AsWinFormsHandle()));
 
