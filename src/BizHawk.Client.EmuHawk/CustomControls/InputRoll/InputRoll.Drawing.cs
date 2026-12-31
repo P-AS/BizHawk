@@ -251,11 +251,31 @@ namespace BizHawk.Client.EmuHawk
 			}
 		}
 
+		private static float PerceivedLuminance(Color c)
+			=> (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
+
 		private Color ResolveDefaultCellForeColor(int rowIndex, RollColumn column, bool isSelected)
 		{
-			var bg = _backColor;
-			QueryRowBkColor?.Invoke(this, rowIndex, ref bg);
-			QueryItemBkColor?.Invoke(this, rowIndex, column, ref bg);
+			var rowBg = _backColor;
+			QueryRowBkColor?.Invoke(this, rowIndex, ref rowBg);
+			var itemBg = rowBg;
+			QueryItemBkColor?.Invoke(this, rowIndex, column, ref itemBg);
+			var bg = itemBg;
+			if (itemBg.A != 255)
+			{
+				if (itemBg.A == 0)
+				{
+					bg = rowBg;
+				}
+				else
+				{
+					float a = itemBg.A / 255f;
+					bg = Color.FromArgb(
+						rowBg.R + (int)((itemBg.R - rowBg.R) * a),
+						rowBg.G + (int)((itemBg.G - rowBg.G) * a),
+						rowBg.B + (int)((itemBg.B - rowBg.B) * a));
+				}
+			}
 			if (isSelected)
 			{
 				const float alpha = 0.33f;
@@ -266,8 +286,8 @@ namespace BizHawk.Client.EmuHawk
 			}
 
 			var fore = isSelected ? SystemColors.HighlightText : _foreColor;
-			bool bgLight = bg.GetBrightness() > 0.55f;
-			bool foreLight = fore.GetBrightness() > 0.55f;
+			bool bgLight = PerceivedLuminance(bg) > 0.55f;
+			bool foreLight = PerceivedLuminance(fore) > 0.55f;
 			if (bgLight && foreLight) return Color.Black;
 			if (!bgLight && !foreLight) return Color.White;
 			return fore;
@@ -525,7 +545,10 @@ namespace BizHawk.Client.EmuHawk
 
 			if (GridLines)
 			{
-				_renderer.SetSolidPen(SystemColors.ControlLight);
+				Color gridColor = _backColor.GetBrightness() < 0.5f
+					? Color.FromArgb(0x4E, 0x4E, 0x54)
+					: Color.FromArgb(0xC8, 0xC8, 0xC8);
+				_renderer.SetSolidPen(gridColor);
 				if (HorizontalOrientation)
 				{
 					// Columns

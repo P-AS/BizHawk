@@ -213,6 +213,8 @@ namespace System.Windows.Forms {
 		private IntPtr caret_hwnd;
 		private int caret_x, caret_y, caret_w, caret_h;
 		private bool caret_visible;
+		private bool caret_on;
+		private Timer caret_timer;
 
 		private IntPtr override_cursor;
 		private bool cursor_visible = true;
@@ -1337,6 +1339,13 @@ namespace System.Windows.Forms {
 		internal override void PaintEventEnd (ref Message msg, IntPtr handle, bool client, PaintEventArgs pevent)
 		{
 			if (pevent != null) {
+				if (client && caret_visible && caret_on && caret_hwnd == handle && caret_w > 0 && caret_h > 0 && pevent.Graphics != null) {
+					Control c = Control.FromHandle (handle);
+					Color caretColor = c != null ? c.ForeColor : SystemColors.WindowText;
+					using (SolidBrush br = new SolidBrush (caretColor)) {
+						pevent.Graphics.FillRectangle (br, caret_x, caret_y, Math.Max (1, caret_w), caret_h);
+					}
+				}
 				if (pevent.Graphics != null) {
 					pevent.Graphics.Dispose ();
 					pevent.SetGraphics (null);
@@ -2218,24 +2227,95 @@ namespace System.Windows.Forms {
 			if (h != null) h.user_clip = region;
 		}
 
+		private void InvalidateCaretRect ()
+		{
+			if (caret_hwnd == IntPtr.Zero || caret_w <= 0 || caret_h <= 0) return;
+			Hwnd h = Hwnd.ObjectFromHandle (caret_hwnd);
+			if (h == null || h.zombie) return;
+			Invalidate (caret_hwnd, new Rectangle (caret_x - 1, caret_y - 1, Math.Max (2, caret_w) + 2, caret_h + 2), false);
+		}
+
+		private void EnsureCaretTimer ()
+		{
+			if (caret_timer == null) {
+				caret_timer = new Timer ();
+				caret_timer.Interval = 530;
+				caret_timer.Tick += delegate {
+					if (caret_hwnd == IntPtr.Zero || !caret_visible) {
+						caret_timer.Stop ();
+						return;
+					}
+					caret_on = !caret_on;
+					InvalidateCaretRect ();
+				};
+			}
+		}
+
 		internal override void CreateCaret (IntPtr hwnd, int width, int height)
 		{
-			caret_hwnd = hwnd; caret_w = width; caret_h = height; caret_visible = false;
+			if (caret_hwnd != IntPtr.Zero && caret_visible) {
+				caret_visible = false;
+				caret_on = false;
+				InvalidateCaretRect ();
+			}
+			caret_hwnd = hwnd;
+			caret_w = Math.Max (1, width);
+			caret_h = Math.Max (1, height);
+			caret_visible = false;
+			caret_on = false;
+			if (caret_timer != null) caret_timer.Stop ();
 		}
 
 		internal override void DestroyCaret (IntPtr hwnd)
 		{
-			if (caret_hwnd == hwnd) { caret_hwnd = IntPtr.Zero; caret_visible = false; }
+			if (caret_hwnd == hwnd) {
+				bool wasVisible = caret_visible;
+				caret_visible = false;
+				caret_on = false;
+				if (caret_timer != null) caret_timer.Stop ();
+				if (wasVisible) InvalidateCaretRect ();
+				caret_hwnd = IntPtr.Zero;
+			}
 		}
 
 		internal override void SetCaretPos (IntPtr hwnd, int x, int y)
 		{
-			if (caret_hwnd == hwnd) { caret_x = x; caret_y = y; }
+			if (caret_hwnd == hwnd) {
+				bool moved = caret_x != x || caret_y != y;
+				if (caret_visible && moved) {
+					bool prevOn = caret_on;
+					caret_on = false;
+					if (prevOn) InvalidateCaretRect ();
+				}
+				caret_x = x;
+				caret_y = y;
+				if (caret_visible) {
+					caret_on = true;
+					EnsureCaretTimer ();
+					caret_timer.Stop ();
+					caret_timer.Start ();
+					InvalidateCaretRect ();
+				}
+			}
 		}
 
 		internal override void CaretVisible (IntPtr hwnd, bool visible)
 		{
-			if (caret_hwnd == hwnd) caret_visible = visible;
+			if (caret_hwnd == hwnd) {
+				if (caret_visible == visible) return;
+				caret_visible = visible;
+				if (visible) {
+					caret_on = true;
+					EnsureCaretTimer ();
+					caret_timer.Stop ();
+					caret_timer.Start ();
+					InvalidateCaretRect ();
+				} else {
+					caret_on = false;
+					if (caret_timer != null) caret_timer.Stop ();
+					InvalidateCaretRect ();
+				}
+			}
 		}
 
 		internal override void ScrollWindow (IntPtr hwnd, Rectangle rectangle, int XAmount, int YAmount, bool with_children)

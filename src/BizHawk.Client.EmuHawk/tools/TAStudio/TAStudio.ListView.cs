@@ -474,7 +474,7 @@ namespace BizHawk.Client.EmuHawk
 
 			if (columnName == CursorColumnName)
 			{
-				color = Color.FromArgb(0xFE, 0xFF, 0xFF);
+				color = IsDarkTheme ? SystemColors.Window : Color.FromArgb(0xFE, 0xFF, 0xFF);
 			}
 
 			if (columnName == FrameColumnName)
@@ -485,7 +485,9 @@ namespace BizHawk.Client.EmuHawk
 				}
 				else
 				{
-					color = Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF);
+					color = IsDarkTheme
+						? Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF)
+						: Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF);
 				}
 			}
 			else if (columnName == AxisEditColumn && sender.IsRowSelected(index))
@@ -543,7 +545,7 @@ namespace BizHawk.Client.EmuHawk
 			}
 			else
 			{
-				color = Color.FromArgb(0xFF, 0xFE, 0xEE);
+				color = IsDarkTheme ? Color.FromArgb(0x2A, 0x2A, 0x2E) : Color.FromArgb(0xFF, 0xFE, 0xEE);
 			}
 		}
 

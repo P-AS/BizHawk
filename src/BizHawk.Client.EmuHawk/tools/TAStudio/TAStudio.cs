@@ -69,7 +69,9 @@ namespace BizHawk.Client.EmuHawk
 		[ConfigPersist]
 		public TAStudioSettings Settings { get; set; } = new TAStudioSettings();
 
-		public TAStudioPalette Palette => IsDarkTheme && Settings.Palette.IsDefault ? TAStudioPalette.Dark : Settings.Palette;
+		public TAStudioPalette Palette => Settings.Palette.IsDefault
+			? (IsDarkTheme ? TAStudioPalette.Dark : TAStudioPalette.Default)
+			: Settings.Palette;
 
 		/// <summary>
 		/// This is meant to be used by Lua.
