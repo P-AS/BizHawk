@@ -135,6 +135,22 @@ int mwf_qz_file_dialog(
     int out_paths_max,
     int *out_filter_index);
 
+/* Native macOS OpenGL (NSOpenGLContext + child NSView) bridge for BizHawk OpenGLControl */
+typedef struct MwfQzGLContext MwfQzGLContext;
+void mwf_qz_register_control_geometry(uint64_t control_hwnd_id, uint64_t toplevel_hwnd_id, int x, int y, int w, int h, int visible);
+void mwf_qz_unregister_control_geometry(uint64_t control_hwnd_id);
+int mwf_qz_gl_find_toplevel(uint64_t control_hwnd_id, uint64_t *out_toplevel_id, int *out_x, int *out_y, int *out_w, int *out_h);
+int mwf_qz_gl_get_physical_size(uint64_t control_hwnd_id, int *out_w, int *out_h, uint32_t *out_scale_120);
+MwfQzGLContext *mwf_qz_gl_create(uint64_t toplevel_hwnd_id, uint64_t control_hwnd_id, int major, int minor, int core_profile, int share_with_current);
+void mwf_qz_gl_destroy(MwfQzGLContext *ctx);
+void mwf_qz_gl_make_current(MwfQzGLContext *ctx);
+int mwf_qz_gl_is_current(MwfQzGLContext *ctx);
+void mwf_qz_gl_set_vsync(MwfQzGLContext *ctx, int interval);
+void mwf_qz_gl_swap_buffers(MwfQzGLContext *ctx);
+void *mwf_qz_gl_get_proc_address(const char *name);
+void *mwf_qz_gl_save_current(void);
+void mwf_qz_gl_restore_current(void *saved);
+
 #ifdef __cplusplus
 }
 #endif

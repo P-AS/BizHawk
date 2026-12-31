@@ -29,6 +29,26 @@ static uint32_t now_ms(void) {
 
 static void push_event(const MwfQzEvent *ev) {
     pthread_mutex_lock(&g_eq_lock);
+    if (g_eq_head != g_eq_tail) {
+        int last = (g_eq_tail + EVENT_QUEUE_CAP - 1) % EVENT_QUEUE_CAP;
+        MwfQzEvent *prev = &g_event_queue[last];
+        if (prev->hwnd_id == ev->hwnd_id) {
+            if (ev->type == MWF_QZ_EVENT_POINTER_MOTION && prev->type == MWF_QZ_EVENT_POINTER_MOTION) {
+                *prev = *ev;
+                pthread_mutex_unlock(&g_eq_lock);
+                return;
+            }
+            if (ev->type == MWF_QZ_EVENT_POINTER_AXIS && prev->type == MWF_QZ_EVENT_POINTER_AXIS) {
+                prev->x = ev->x;
+                prev->y = ev->y;
+                prev->axis_v += ev->axis_v;
+                prev->axis_h += ev->axis_h;
+                prev->time_ms = ev->time_ms;
+                pthread_mutex_unlock(&g_eq_lock);
+                return;
+            }
+        }
+    }
     int next = (g_eq_tail + 1) % EVENT_QUEUE_CAP;
     if (next != g_eq_head) {
         g_event_queue[g_eq_tail] = *ev;
@@ -259,18 +279,15 @@ static uint32_t window_state_flags(MwfQzWindow *win);
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     double dy = event.scrollingDeltaY;
     double dx = event.scrollingDeltaX;
-    if (event.hasPreciseScrollingDeltas) {
-        dy /= 10.0;
-        dx /= 10.0;
-    }
+    double scale = event.hasPreciseScrollingDeltas ? 30.0 : 120.0;
     MwfQzEvent ev;
     memset(&ev, 0, sizeof(ev));
     ev.type = MWF_QZ_EVENT_POINTER_AXIS;
     ev.hwnd_id = qzWin->hwnd_id;
     ev.x = (int32_t)llround(p.x);
     ev.y = (int32_t)llround(p.y);
-    ev.axis_v = (int32_t)llround(dy * 120.0);
-    ev.axis_h = (int32_t)llround(-dx * 120.0);
+    ev.axis_v = (int32_t)llround(dy * scale);
+    ev.axis_h = (int32_t)llround(-dx * scale);
     ev.time_ms = now_ms();
     push_event(&ev);
 }
@@ -1282,3 +1299,314 @@ int mwf_qz_file_dialog(
         return 1;
     }
 }
+
+/* ---- Native macOS OpenGL (NSOpenGLContext + child NSView) Bridge ---- */
+
+#include <dlfcn.h>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+#define MAX_CTRL_GEOM 4096
+#define MAX_GL_SUBVIEWS 32
+
+typedef struct {
+    uint64_t control_id;
+    uint64_t toplevel_id;
+    int x, y, w, h;
+    int visible;
+    int used;
+} CtrlGeomEntry;
+
+static CtrlGeomEntry g_ctrl_geom[MAX_CTRL_GEOM];
+static pthread_mutex_t g_geom_lock = PTHREAD_MUTEX_INITIALIZER;
+
+@interface MwfQzGLView : NSView
+@end
+
+@implementation MwfQzGLView
+- (NSView *)hitTest:(NSPoint)point {
+    (void)point;
+    /* Let all mouse clicks/moves pass through to MwfQzContentView -> WinForms */
+    return nil;
+}
+- (BOOL)isOpaque {
+    return YES;
+}
+@end
+
+struct MwfQzGLContext {
+    uint64_t toplevel_id;
+    uint64_t control_id;
+    NSOpenGLContext *gl_ctx;
+    MwfQzGLView *gl_view;
+    int active;
+};
+
+static MwfQzGLContext *g_gl_subviews[MAX_GL_SUBVIEWS];
+
+static MwfQzWindow *find_window_by_id(uint64_t hwnd_id) {
+    if (!g_windows) return NULL;
+    NSValue *val = g_windows[@(hwnd_id)];
+    return val ? (MwfQzWindow *)val.pointerValue : NULL;
+}
+
+static void attach_gl_view_if_needed(MwfQzGLContext *ctx, uint64_t toplevel_id, int x, int y, int w, int h, int visible) {
+    if (!ctx || !ctx->active || !ctx->gl_view) return;
+    if (toplevel_id == 0) return;
+    MwfQzWindow *top = find_window_by_id(toplevel_id);
+    if (!top || top->destroyed || !top->view) return;
+    @autoreleasepool {
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        ctx->toplevel_id = toplevel_id;
+        ctx->gl_view.frame = NSMakeRect(x, y, w, h);
+        ctx->gl_view.hidden = visible ? NO : YES;
+        if (ctx->gl_view.superview != top->view) {
+            [ctx->gl_view removeFromSuperview];
+            [top->view addSubview:ctx->gl_view];
+            [ctx->gl_ctx setView:ctx->gl_view];
+        }
+        [ctx->gl_ctx update];
+    }
+}
+
+static void update_gl_subview_bounds(uint64_t control_id, uint64_t toplevel_id, int x, int y, int w, int h, int visible) {
+    for (int i = 0; i < MAX_GL_SUBVIEWS; i++) {
+        MwfQzGLContext *ctx = g_gl_subviews[i];
+        if (!ctx || !ctx->active || ctx->control_id != control_id || !ctx->gl_view) continue;
+        attach_gl_view_if_needed(ctx, toplevel_id, x, y, w, h, visible);
+    }
+}
+
+void mwf_qz_register_control_geometry(uint64_t control_hwnd_id, uint64_t toplevel_hwnd_id, int x, int y, int w, int h, int visible) {
+    pthread_mutex_lock(&g_geom_lock);
+    int slot = -1;
+    for (int i = 0; i < MAX_CTRL_GEOM; i++) {
+        if (g_ctrl_geom[i].used && g_ctrl_geom[i].control_id == control_hwnd_id) {
+            slot = i;
+            break;
+        }
+        if (!g_ctrl_geom[i].used && slot < 0) slot = i;
+    }
+    if (slot >= 0) {
+        g_ctrl_geom[slot].control_id = control_hwnd_id;
+        g_ctrl_geom[slot].toplevel_id = toplevel_hwnd_id;
+        g_ctrl_geom[slot].x = x;
+        g_ctrl_geom[slot].y = y;
+        g_ctrl_geom[slot].w = w;
+        g_ctrl_geom[slot].h = h;
+        g_ctrl_geom[slot].visible = visible;
+        g_ctrl_geom[slot].used = 1;
+    }
+    pthread_mutex_unlock(&g_geom_lock);
+    update_gl_subview_bounds(control_hwnd_id, toplevel_hwnd_id, x, y, w, h, visible);
+}
+
+void mwf_qz_unregister_control_geometry(uint64_t control_hwnd_id) {
+    pthread_mutex_lock(&g_geom_lock);
+    for (int i = 0; i < MAX_CTRL_GEOM; i++) {
+        if (g_ctrl_geom[i].used && g_ctrl_geom[i].control_id == control_hwnd_id) {
+            g_ctrl_geom[i].used = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_geom_lock);
+}
+
+int mwf_qz_gl_find_toplevel(uint64_t control_hwnd_id, uint64_t *out_toplevel_id, int *out_x, int *out_y, int *out_w, int *out_h) {
+    int found = 0;
+    pthread_mutex_lock(&g_geom_lock);
+    for (int i = 0; i < MAX_CTRL_GEOM; i++) {
+        if (g_ctrl_geom[i].used && g_ctrl_geom[i].control_id == control_hwnd_id) {
+            if (out_toplevel_id) *out_toplevel_id = g_ctrl_geom[i].toplevel_id;
+            if (out_x) *out_x = g_ctrl_geom[i].x;
+            if (out_y) *out_y = g_ctrl_geom[i].y;
+            if (out_w) *out_w = g_ctrl_geom[i].w;
+            if (out_h) *out_h = g_ctrl_geom[i].h;
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_geom_lock);
+    return found;
+}
+
+int mwf_qz_gl_get_physical_size(uint64_t control_hwnd_id, int *out_w, int *out_h, uint32_t *out_scale_120) {
+    /* Prefer exact backing pixel size from the live NSOpenGLView when attached */
+    for (int i = 0; i < MAX_GL_SUBVIEWS; i++) {
+        MwfQzGLContext *ctx = g_gl_subviews[i];
+        if (ctx && ctx->active && ctx->control_id == control_hwnd_id && ctx->gl_view && ctx->gl_view.window) {
+            @autoreleasepool {
+                NSRect backing = [ctx->gl_view convertRectToBacking:ctx->gl_view.bounds];
+                double scale = ctx->gl_view.window.backingScaleFactor;
+                if (scale < 1.0) scale = 1.0;
+                int pw = (int)llround(backing.size.width);
+                int ph = (int)llround(backing.size.height);
+                if (pw > 0 && ph > 0) {
+                    if (out_w) *out_w = pw;
+                    if (out_h) *out_h = ph;
+                    if (out_scale_120) *out_scale_120 = (uint32_t)llround(scale * 120.0);
+                    return 1;
+                }
+            }
+        }
+    }
+    uint64_t top_id = 0;
+    int lw = 0, lh = 0;
+    if (!mwf_qz_gl_find_toplevel(control_hwnd_id, &top_id, NULL, NULL, &lw, &lh)) return 0;
+    MwfQzWindow *top = find_window_by_id(top_id);
+    uint32_t s120 = (top && !top->destroyed && top->scale_120 >= 60) ? top->scale_120 : 120;
+    double scale = s120 / 120.0;
+    if (out_w) *out_w = (int)llround(lw * scale);
+    if (out_h) *out_h = (int)llround(lh * scale);
+    if (out_scale_120) *out_scale_120 = s120;
+    return 1;
+}
+
+MwfQzGLContext *mwf_qz_gl_create(uint64_t toplevel_hwnd_id, uint64_t control_hwnd_id, int major, int minor, int core_profile, int share_with_current) {
+    if (!g_active) mwf_qz_init();
+    /* Apple OpenGL supports up to 4.1 Core Profile and 2.1 Legacy Profile */
+    if (core_profile) {
+        if (major > 4 || (major == 4 && minor > 1)) return NULL;
+    } else {
+        if (major > 2 || (major == 2 && minor > 1)) return NULL;
+    }
+
+    @autoreleasepool {
+        NSOpenGLPixelFormatAttribute profileAttr;
+        if (!core_profile) {
+            profileAttr = NSOpenGLProfileVersionLegacy;
+        } else if (major >= 4) {
+            profileAttr = NSOpenGLProfileVersion4_1Core;
+        } else {
+            profileAttr = NSOpenGLProfileVersion3_2Core;
+        }
+
+        NSOpenGLPixelFormatAttribute attrs[] = {
+            NSOpenGLPFAOpenGLProfile, profileAttr,
+            NSOpenGLPFAColorSize, 24,
+            NSOpenGLPFAAlphaSize, 8,
+            NSOpenGLPFADepthSize, 24,
+            NSOpenGLPFADoubleBuffer,
+            NSOpenGLPFAAccelerated,
+            0
+        };
+        NSOpenGLPixelFormat *fmt = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
+        if (!fmt) return NULL;
+
+        NSOpenGLContext *shareCtx = share_with_current ? [NSOpenGLContext currentContext] : nil;
+        NSOpenGLContext *glCtx = [[NSOpenGLContext alloc] initWithFormat:fmt shareContext:shareCtx];
+        if (!glCtx) return NULL;
+
+        MwfQzGLContext *ctx = (MwfQzGLContext *)calloc(1, sizeof(MwfQzGLContext));
+        if (!ctx) return NULL;
+        ctx->toplevel_id = toplevel_hwnd_id;
+        ctx->control_id = control_hwnd_id;
+        ctx->gl_ctx = glCtx;
+        ctx->active = 1;
+
+        if (control_hwnd_id != 0) {
+            int x = 0, y = 0, w = 1, h = 1;
+            uint64_t found_top = toplevel_hwnd_id;
+            mwf_qz_gl_find_toplevel(control_hwnd_id, &found_top, &x, &y, &w, &h);
+            if (w < 1) w = 1;
+            if (h < 1) h = 1;
+
+            MwfQzGLView *glView = [[MwfQzGLView alloc] initWithFrame:NSMakeRect(x, y, w, h)];
+            [glView setWantsBestResolutionOpenGLSurface:YES];
+            ctx->gl_view = glView;
+
+            for (int i = 0; i < MAX_GL_SUBVIEWS; i++) {
+                if (!g_gl_subviews[i]) {
+                    g_gl_subviews[i] = ctx;
+                    break;
+                }
+            }
+
+            if (found_top != 0) {
+                attach_gl_view_if_needed(ctx, found_top, x, y, w, h, 1);
+            }
+        }
+
+        return ctx;
+    }
+}
+
+void mwf_qz_gl_destroy(MwfQzGLContext *ctx) {
+    if (!ctx) return;
+    ctx->active = 0;
+    for (int i = 0; i < MAX_GL_SUBVIEWS; i++) {
+        if (g_gl_subviews[i] == ctx) g_gl_subviews[i] = NULL;
+    }
+    @autoreleasepool {
+        if ([NSOpenGLContext currentContext] == ctx->gl_ctx) {
+            [NSOpenGLContext clearCurrentContext];
+        }
+        if (ctx->gl_ctx) {
+            [ctx->gl_ctx clearDrawable];
+            ctx->gl_ctx = nil;
+        }
+        if (ctx->gl_view) {
+            [ctx->gl_view removeFromSuperview];
+            ctx->gl_view = nil;
+        }
+    }
+    free(ctx);
+}
+
+void mwf_qz_gl_make_current(MwfQzGLContext *ctx) {
+    @autoreleasepool {
+        if (ctx && ctx->gl_ctx) {
+            [ctx->gl_ctx makeCurrentContext];
+        } else {
+            [NSOpenGLContext clearCurrentContext];
+        }
+    }
+}
+
+int mwf_qz_gl_is_current(MwfQzGLContext *ctx) {
+    if (!ctx || !ctx->gl_ctx) return 0;
+    return ([NSOpenGLContext currentContext] == ctx->gl_ctx) ? 1 : 0;
+}
+
+void mwf_qz_gl_set_vsync(MwfQzGLContext *ctx, int interval) {
+    if (!ctx || !ctx->gl_ctx) return;
+    GLint v = interval ? 1 : 0;
+    [ctx->gl_ctx setValues:&v forParameter:NSOpenGLContextParameterSwapInterval];
+}
+
+void mwf_qz_gl_swap_buffers(MwfQzGLContext *ctx) {
+    if (!ctx || !ctx->gl_ctx) return;
+    @autoreleasepool {
+        [ctx->gl_ctx flushBuffer];
+    }
+}
+
+void *mwf_qz_gl_get_proc_address(const char *name) {
+    if (!name) return NULL;
+    static void *gl_handle = NULL;
+    if (!gl_handle) {
+        gl_handle = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_LAZY | RTLD_GLOBAL);
+    }
+    return gl_handle ? dlsym(gl_handle, name) : NULL;
+}
+
+void *mwf_qz_gl_save_current(void) {
+    @autoreleasepool {
+        NSOpenGLContext *cur = [NSOpenGLContext currentContext];
+        return cur ? (void *)CFBridgingRetain(cur) : NULL;
+    }
+}
+
+void mwf_qz_gl_restore_current(void *saved) {
+    @autoreleasepool {
+        if (saved) {
+            NSOpenGLContext *ctx = (NSOpenGLContext *)CFBridgingRelease(saved);
+            [ctx makeCurrentContext];
+        } else {
+            [NSOpenGLContext clearCurrentContext];
+        }
+    }
+}
+
+#pragma clang diagnostic pop

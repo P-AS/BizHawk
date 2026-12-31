@@ -72,11 +72,21 @@ namespace BizHawk.Client.EmuHawk
 
 		protected override Size GetGraphicsControlSize()
 		{
-			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
-				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
-				&& pw > 0 && ph > 0)
+			if (_graphicsControl.IsHandleCreated)
 			{
-				return new(pw, ph);
+				if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS && QuartzGLImports.IsQuartzActive
+					&& QuartzGLImports.mwf_qz_gl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var qpw, out var qph, out _) != 0
+					&& qpw > 0 && qph > 0)
+				{
+					return new(qpw, qph);
+				}
+
+				if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive
+					&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
+					&& pw > 0 && ph > 0)
+				{
+					return new(pw, ph);
+				}
 			}
 
 			return _graphicsControl.Size;
@@ -86,11 +96,21 @@ namespace BizHawk.Client.EmuHawk
 
 		protected override unsafe int GetGraphicsControlDpi()
 		{
-			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
-				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out _, out _, out var scale120) != 0
-				&& scale120 >= 60)
+			if (_graphicsControl.IsHandleCreated)
 			{
-				return (int)Math.Round(DEFAULT_DPI * scale120 / 120.0);
+				if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS && QuartzGLImports.IsQuartzActive
+					&& QuartzGLImports.mwf_qz_gl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out _, out _, out var qscale120) != 0
+					&& qscale120 >= 60)
+				{
+					return (int)Math.Round(DEFAULT_DPI * qscale120 / 120.0);
+				}
+
+				if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive
+					&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out _, out _, out var scale120) != 0
+					&& scale120 >= 60)
+				{
+					return (int)Math.Round(DEFAULT_DPI * scale120 / 120.0);
+				}
 			}
 
 			return _getDpiForWindow == null ? DEFAULT_DPI : _getDpiForWindow(_graphicsControl.Handle);
@@ -99,13 +119,25 @@ namespace BizHawk.Client.EmuHawk
 		protected override Point GraphicsControlPointToClient(Point p)
 		{
 			var pt = _graphicsControl.PointToClient(p);
-			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive && _graphicsControl.IsHandleCreated
-				&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
-				&& pw > 0 && ph > 0 && _graphicsControl.Width > 0 && _graphicsControl.Height > 0)
+			if (_graphicsControl.IsHandleCreated && _graphicsControl.Width > 0 && _graphicsControl.Height > 0)
 			{
-				return new(
-					(int)Math.Round(pt.X * (double)pw / _graphicsControl.Width),
-					(int)Math.Round(pt.Y * (double)ph / _graphicsControl.Height));
+				if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS && QuartzGLImports.IsQuartzActive
+					&& QuartzGLImports.mwf_qz_gl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var qpw, out var qph, out _) != 0
+					&& qpw > 0 && qph > 0)
+				{
+					return new(
+						(int)Math.Round(pt.X * (double)qpw / _graphicsControl.Width),
+						(int)Math.Round(pt.Y * (double)qph / _graphicsControl.Height));
+				}
+
+				if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive
+					&& WaylandImports.mwf_wl_egl_get_physical_size(unchecked((ulong)_graphicsControl.Handle.ToInt64()), out var pw, out var ph, out _) != 0
+					&& pw > 0 && ph > 0)
+				{
+					return new(
+						(int)Math.Round(pt.X * (double)pw / _graphicsControl.Width),
+						(int)Math.Round(pt.Y * (double)ph / _graphicsControl.Height));
+				}
 			}
 
 			return pt;

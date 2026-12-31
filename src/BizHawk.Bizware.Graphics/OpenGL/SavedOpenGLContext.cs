@@ -1,3 +1,5 @@
+using BizHawk.Common;
+
 using static SDL2.SDL;
 
 namespace BizHawk.Bizware.Graphics
@@ -7,15 +9,34 @@ namespace BizHawk.Bizware.Graphics
 	/// </summary>
 	public readonly ref struct SavedOpenGLContext
 	{
+		private readonly bool _useQuartz;
 		private readonly IntPtr _sdlWindow, _glContext;
 
 		public SavedOpenGLContext()
 		{
-			_sdlWindow = SDL_GL_GetCurrentWindow();
-			_glContext = SDL_GL_GetCurrentContext();
+			_useQuartz = OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS && QuartzGLImports.IsQuartzActive;
+			if (_useQuartz)
+			{
+				_sdlWindow = IntPtr.Zero;
+				_glContext = QuartzGLImports.mwf_qz_gl_save_current();
+			}
+			else
+			{
+				_sdlWindow = SDL_GL_GetCurrentWindow();
+				_glContext = SDL_GL_GetCurrentContext();
+			}
 		}
 
 		public void Dispose()
-			=> _ = SDL_GL_MakeCurrent(_sdlWindow, _glContext);
+		{
+			if (_useQuartz)
+			{
+				QuartzGLImports.mwf_qz_gl_restore_current(_glContext);
+			}
+			else
+			{
+				_ = SDL_GL_MakeCurrent(_sdlWindow, _glContext);
+			}
+		}
 	}
 }

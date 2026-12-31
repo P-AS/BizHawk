@@ -165,6 +165,14 @@ namespace System.Windows.Forms {
 		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
 		private static extern void mwf_qz_menu_clear_children (IntPtr submenu);
 
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern void mwf_qz_register_control_geometry (
+			ulong control_hwnd_id, ulong toplevel_hwnd_id,
+			int x, int y, int w, int h, int visible);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern void mwf_qz_unregister_control_geometry (ulong control_hwnd_id);
+
 
 		#endregion
 
@@ -460,7 +468,25 @@ namespace System.Windows.Forms {
 
 		private void SyncControlGeometryRecursive (Hwnd hwnd)
 		{
-			// No Wayland subsurface geometry registry needed on Quartz
+			if (hwnd == null || hwnd.zombie) return;
+			Hwnd top = GetTopLevelHwnd (hwnd);
+			if (top != null && toplevels.ContainsKey (top.Handle)) {
+				Point off = GetOffsetInTopLevel (hwnd, false);
+				bool vis = IsEffectivelyVisible (hwnd);
+				mwf_qz_register_control_geometry (
+					(ulong) hwnd.Handle.ToInt64 (),
+					(ulong) top.Handle.ToInt64 (),
+					off.X, off.Y,
+					Math.Max (1, hwnd.width),
+					Math.Max (1, hwnd.height),
+					vis ? 1 : 0);
+			}
+			if (hwnd.children != null) {
+				for (int i = 0; i < hwnd.children.Count; i++) {
+					Hwnd child = hwnd.children [i] as Hwnd;
+					if (child != null) SyncControlGeometryRecursive (child);
+				}
+			}
 		}
 
 		private void PerformNCCalc (Hwnd hwnd)
@@ -659,6 +685,7 @@ namespace System.Windows.Forms {
 			if (pointer_toplevel_hwnd == handle) pointer_toplevel_hwnd = IntPtr.Zero;
 
 			SendMessage (handle, Msg.WM_DESTROY, IntPtr.Zero, IntPtr.Zero);
+			mwf_qz_unregister_control_geometry ((ulong) handle.ToInt64 ());
 
 
 			QzWindowInfo info;

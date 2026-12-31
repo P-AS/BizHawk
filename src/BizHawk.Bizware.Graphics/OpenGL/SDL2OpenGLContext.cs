@@ -86,6 +86,7 @@ namespace BizHawk.Bizware.Graphics
 		private static extern int eglGetError();
 
 		private static readonly bool UseWaylandEgl;
+		private static readonly bool UseQuartzGL;
 		private static readonly IntPtr EglDisplay;
 		private static readonly IntPtr EglConfig;
 		private static readonly bool EglSupportsPbuffer;
@@ -93,6 +94,12 @@ namespace BizHawk.Bizware.Graphics
 #pragma warning disable CA1065 // not sure how else to handle failure other than throwing with a good message
 		static SDL2OpenGLContext()
 		{
+			if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS && QuartzGLImports.IsQuartzActive)
+			{
+				UseQuartzGL = true;
+				return;
+			}
+
 			if (OSTailoredCode.IsUnixHost && WaylandImports.IsWaylandActive)
 			{
 				var wlDisplay = WaylandImports.mwf_wl_get_display();
@@ -341,6 +348,25 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public SDL2OpenGLContext(IntPtr nativeWindowhandle, int majorVersion, int minorVersion, bool coreProfile)
 		{
+			if (UseQuartzGL)
+			{
+				var ctrlId = unchecked((ulong)nativeWindowhandle.ToInt64());
+				ulong topId = 0;
+				if (QuartzGLImports.mwf_qz_gl_find_toplevel(ctrlId, out var foundTop, out _, out _, out _, out _) != 0)
+				{
+					topId = foundTop;
+				}
+
+				_glContext = QuartzGLImports.mwf_qz_gl_create(topId, ctrlId, majorVersion, minorVersion, coreProfile ? 1 : 0, share_with_current: 0);
+				if (_glContext == IntPtr.Zero)
+				{
+					throw new Exception($"Could not create Quartz NSOpenGL {majorVersion}.{minorVersion} context for control handle 0x{ctrlId:X}");
+				}
+
+				MakeContextCurrent();
+				return;
+			}
+
 			if (UseWaylandEgl)
 			{
 				var ctrlId = unchecked((ulong)nativeWindowhandle.ToInt64());
@@ -405,6 +431,18 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public SDL2OpenGLContext(int majorVersion, int minorVersion, bool coreProfile)
 		{
+			if (UseQuartzGL)
+			{
+				_glContext = QuartzGLImports.mwf_qz_gl_create(0, 0, majorVersion, minorVersion, coreProfile ? 1 : 0, share_with_current: 1);
+				if (_glContext == IntPtr.Zero)
+				{
+					throw new Exception($"Could not create offscreen Quartz NSOpenGL {majorVersion}.{minorVersion} context!");
+				}
+
+				MakeContextCurrent();
+				return;
+			}
+
 			if (UseWaylandEgl)
 			{
 				try
@@ -451,6 +489,17 @@ namespace BizHawk.Bizware.Graphics
 
 		public void Dispose()
 		{
+			if (UseQuartzGL)
+			{
+				if (_glContext != IntPtr.Zero)
+				{
+					QuartzGLImports.mwf_qz_gl_destroy(_glContext);
+					_glContext = IntPtr.Zero;
+				}
+
+				return;
+			}
+
 			if (UseWaylandEgl)
 			{
 				if (_glContext != IntPtr.Zero)
@@ -492,13 +541,21 @@ namespace BizHawk.Bizware.Graphics
 			}
 		}
 
-		public bool IsCurrent => UseWaylandEgl
-			? eglGetCurrentContext() == _glContext
-			: SDL_GL_GetCurrentContext() == _glContext;
+		public bool IsCurrent => UseQuartzGL
+			? QuartzGLImports.mwf_qz_gl_is_current(_glContext) != 0
+			: UseWaylandEgl
+				? eglGetCurrentContext() == _glContext
+				: SDL_GL_GetCurrentContext() == _glContext;
 
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public void MakeContextCurrent()
 		{
+			if (UseQuartzGL)
+			{
+				QuartzGLImports.mwf_qz_gl_make_current(_glContext);
+				return;
+			}
+
 			if (UseWaylandEgl)
 			{
 				if (eglMakeCurrent(EglDisplay, _eglSurface, _eglSurface, _glContext) == 0)
@@ -519,6 +576,12 @@ namespace BizHawk.Bizware.Graphics
 		/// <exception cref="Exception">unmanaged call failed</exception>
 		public static void MakeNoneCurrent()
 		{
+			if (UseQuartzGL)
+			{
+				QuartzGLImports.mwf_qz_gl_make_current(IntPtr.Zero);
+				return;
+			}
+
 			if (UseWaylandEgl)
 			{
 				if (eglMakeCurrent(EglDisplay, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0)
@@ -537,13 +600,21 @@ namespace BizHawk.Bizware.Graphics
 		}
 
 		public static IntPtr GetGLProcAddress(string proc)
-			=> UseWaylandEgl ? eglGetProcAddress(proc) : SDL_GL_GetProcAddress(proc);
+			=> UseQuartzGL
+				? QuartzGLImports.mwf_qz_gl_get_proc_address(proc)
+				: UseWaylandEgl ? eglGetProcAddress(proc) : SDL_GL_GetProcAddress(proc);
 
 		public void SetVsync(bool state)
 		{
 			if (!IsCurrent)
 			{
 				throw new InvalidOperationException("Tried to set Vsync on non-active context");
+			}
+
+			if (UseQuartzGL)
+			{
+				QuartzGLImports.mwf_qz_gl_set_vsync(_glContext, state ? 1 : 0);
+				return;
 			}
 
 			if (UseWaylandEgl)
@@ -560,6 +631,12 @@ namespace BizHawk.Bizware.Graphics
 			if (!IsCurrent)
 			{
 				throw new InvalidOperationException("Tried to swap buffers on non-active context");
+			}
+
+			if (UseQuartzGL)
+			{
+				QuartzGLImports.mwf_qz_gl_swap_buffers(_glContext);
+				return;
 			}
 
 			if (UseWaylandEgl)
