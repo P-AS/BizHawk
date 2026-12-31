@@ -118,6 +118,23 @@ void *mwf_qz_menu_add_item(
     int has_submenu);
 void mwf_qz_menu_clear_children(void *submenu);
 
+/* Native macOS NSOpenPanel / NSSavePanel file & folder picker.
+ * Returns: 1 = OK (paths written newline-separated into out_paths), 0 = Cancelled, -1 = Error. */
+int mwf_qz_file_dialog(
+    int is_save,
+    int is_directory,
+    int allow_multiple,
+    const char *title,
+    const char *initial_dir,
+    const char *initial_filename,
+    const char *filters,
+    int filter_index,
+    const char *checkbox_label,
+    int *io_checkbox,
+    char *out_paths,
+    int out_paths_max,
+    int *out_filter_index);
+
 #ifdef __cplusplus
 }
 #endif

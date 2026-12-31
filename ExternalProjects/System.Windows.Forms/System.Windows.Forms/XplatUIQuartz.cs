@@ -1785,21 +1785,21 @@ namespace System.Windows.Forms {
 
 						Msg msg = Msg.WM_NULL;
 						int extraWParam = 0;
-						// Linux input-event-codes.h: BTN_LEFT=0x110, BTN_RIGHT=0x111, BTN_MIDDLE=0x112, BTN_SIDE=0x113, BTN_EXTRA=0x114
-						if (ev.code == 0x110) {
+						// mwf_quartz.h: 1=left, 2=right, 3=middle, 4=x1, 5=x2
+						if (ev.code == 1) {
 							if (pressed) mouse_buttons |= MouseButtons.Left; else mouse_buttons &= ~MouseButtons.Left;
 							msg = pressed ? Msg.WM_LBUTTONDOWN : Msg.WM_LBUTTONUP;
-						} else if (ev.code == 0x111) {
+						} else if (ev.code == 2) {
 							if (pressed) mouse_buttons |= MouseButtons.Right; else mouse_buttons &= ~MouseButtons.Right;
 							msg = pressed ? Msg.WM_RBUTTONDOWN : Msg.WM_RBUTTONUP;
-						} else if (ev.code == 0x112) {
+						} else if (ev.code == 3) {
 							if (pressed) mouse_buttons |= MouseButtons.Middle; else mouse_buttons &= ~MouseButtons.Middle;
 							msg = pressed ? Msg.WM_MBUTTONDOWN : Msg.WM_MBUTTONUP;
-						} else if (ev.code == 0x113 || ev.code == 0x114) {
-							MouseButtons xb = ev.code == 0x113 ? MouseButtons.XButton1 : MouseButtons.XButton2;
+						} else if (ev.code == 4 || ev.code == 5) {
+							MouseButtons xb = ev.code == 4 ? MouseButtons.XButton1 : MouseButtons.XButton2;
 							if (pressed) mouse_buttons |= xb; else mouse_buttons &= ~xb;
 							msg = pressed ? (Msg) 0x020B : (Msg) 0x020C; // WM_XBUTTONDOWN / WM_XBUTTONUP
-							extraWParam = (ev.code == 0x113 ? 1 : 2) << 16;
+							extraWParam = (ev.code == 4 ? 1 : 2) << 16;
 						}
 
 						if (msg != Msg.WM_NULL) {

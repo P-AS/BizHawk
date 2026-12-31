@@ -70,11 +70,29 @@ namespace BizHawk.Client.EmuHawk
 
 		private static readonly Lazy<uint> PortalVersion = new(AskVersion, LazyThreadSafetyMode.ExecutionAndPublication);
 
+		private static bool IsMacOS => OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS;
+
+		[DllImport("libmwf_quartz.dylib", CallingConvention = CallingConvention.Cdecl)]
+		private static extern int mwf_qz_file_dialog(
+			int is_save,
+			int is_directory,
+			int allow_multiple,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? title,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? initial_dir,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? initial_filename,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? filters,
+			int filter_index,
+			[MarshalAs(UnmanagedType.LPUTF8Str)] string? checkbox_label,
+			ref int io_checkbox,
+			[Out] byte[] out_paths,
+			int out_paths_max,
+			out int out_filter_index);
+
 		/// <summary>Whether the desktop has a file chooser to ask, and so whether files go to it.</summary>
-		public static bool Available => PortalVersion.Value >= 1;
+		public static bool Available => IsMacOS || PortalVersion.Value >= 1;
 
 		/// <summary>Whether it can pick a folder (version 3 of the interface and later).</summary>
-		public static bool CanPickFolders => PortalVersion.Value >= 3;
+		public static bool CanPickFolders => IsMacOS || PortalVersion.Value >= 3;
 
 		/// <summary>
 		/// Shows the desktop's chooser and waits for it as a modal dialog would: EmuHawk's
@@ -84,6 +102,51 @@ namespace BizHawk.Client.EmuHawk
 		public static Outcome Show(IWin32Window? owner, Request request, out Answer answer)
 		{
 			answer = new();
+			if (IsMacOS)
+			{
+				try
+				{
+					var buf = new byte[65536];
+					var cb = request.CheckBoxChecked ? 1 : 0;
+					var rc = mwf_qz_file_dialog(
+						request.Save ? 1 : 0,
+						request.Directory ? 1 : 0,
+						request.Multiple ? 1 : 0,
+						request.Title,
+						request.Folder,
+						request.FileName,
+						request.Filter,
+						request.FilterIndex,
+						request.CheckBoxLabel,
+						ref cb,
+						buf,
+						buf.Length,
+						out var chosenFilter);
+					if (rc == 0) return Outcome.Cancelled;
+					if (rc < 0) return Outcome.Unavailable;
+					var nul = Array.IndexOf(buf, (byte)0);
+					var len = nul >= 0 ? nul : buf.Length;
+					var joined = Encoding.UTF8.GetString(buf, 0, len);
+					var paths = joined.Split([ '\n' ], StringSplitOptions.RemoveEmptyEntries);
+					if (paths.Length == 0) return Outcome.Cancelled;
+					answer = new()
+					{
+						Paths = paths,
+						FilterIndex = chosenFilter,
+						CheckBoxChecked = string.IsNullOrEmpty(request.CheckBoxLabel) ? null : cb != 0,
+					};
+					return Outcome.Chosen;
+				}
+				catch (DllNotFoundException)
+				{
+					return Outcome.Unavailable;
+				}
+				catch (EntryPointNotFoundException)
+				{
+					return Outcome.Unavailable;
+				}
+			}
+
 			if (request.Directory ? !CanPickFolders : !Available) return Outcome.Unavailable;
 			var connection = Connect();
 			if (connection == IntPtr.Zero) return Outcome.Unavailable;

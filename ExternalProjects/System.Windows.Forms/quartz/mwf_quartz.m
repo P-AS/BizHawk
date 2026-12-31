@@ -1078,3 +1078,199 @@ void mwf_qz_menu_clear_children(void *submenu) {
         [m removeAllItems];
     }
 }
+
+/* ---- Native macOS NSOpenPanel / NSSavePanel File & Folder Picker ---- */
+
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+static NSArray<UTType *> *uttypes_for_pattern(NSString *pattern) {
+    if (!pattern || pattern.length == 0) return nil;
+    NSArray<NSString *> *parts = [pattern componentsSeparatedByString:@";"];
+    NSMutableArray<UTType *> *types = [NSMutableArray array];
+    for (NSString *raw in parts) {
+        NSString *p = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (p.length == 0) continue;
+        if ([p isEqualToString:@"*"] || [p isEqualToString:@"*.*"]) {
+            return nil; /* Allow all files */
+        }
+        if ([p hasPrefix:@"*."]) {
+            NSString *ext = [p substringFromIndex:2];
+            if (ext.length > 0 && [ext rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"*?[]"]].location == NSNotFound) {
+                UTType *ut = [UTType typeWithFilenameExtension:ext];
+                if (ut) [types addObject:ut];
+            }
+        }
+    }
+    return types.count > 0 ? types : nil;
+}
+
+@interface MwfQzFilterAccessory : NSObject {
+@public
+    __weak NSSavePanel *panel;
+    NSArray<NSString *> *patterns;
+    NSPopUpButton *popup;
+    NSButton *checkbox;
+}
+@end
+
+@implementation MwfQzFilterAccessory
+- (void)onFilterChanged:(id)sender {
+    (void)sender;
+    if (!panel || !popup || !patterns) return;
+    NSInteger idx = popup.indexOfSelectedItem;
+    if (idx < 0 || idx >= (NSInteger)patterns.count) return;
+    NSArray<UTType *> *types = uttypes_for_pattern(patterns[(NSUInteger)idx]);
+    if (types) {
+        panel.allowedContentTypes = types;
+    } else {
+        panel.allowedContentTypes = @[];
+    }
+}
+@end
+
+int mwf_qz_file_dialog(
+    int is_save,
+    int is_directory,
+    int allow_multiple,
+    const char *title,
+    const char *initial_dir,
+    const char *initial_filename,
+    const char *filters,
+    int filter_index,
+    const char *checkbox_label,
+    int *io_checkbox,
+    char *out_paths,
+    int out_paths_max,
+    int *out_filter_index)
+{
+    if (!g_active) mwf_qz_init();
+    if (!out_paths || out_paths_max <= 1) return -1;
+    out_paths[0] = '\0';
+
+    @autoreleasepool {
+        NSSavePanel *panel = nil;
+        if (is_save && !is_directory) {
+            panel = [NSSavePanel savePanel];
+        } else {
+            NSOpenPanel *op = [NSOpenPanel openPanel];
+            op.canChooseDirectories = is_directory ? YES : NO;
+            op.canChooseFiles = is_directory ? NO : YES;
+            op.allowsMultipleSelection = (!is_directory && allow_multiple) ? YES : NO;
+            panel = op;
+        }
+
+        panel.canCreateDirectories = YES;
+        panel.allowsOtherFileTypes = YES;
+
+        if (title && title[0]) {
+            NSString *t = [NSString stringWithUTF8String:title];
+            if (t) {
+                panel.title = t;
+                if (is_directory) panel.message = t;
+            }
+        }
+
+        if (initial_dir && initial_dir[0]) {
+            NSString *dirStr = [NSString stringWithUTF8String:initial_dir];
+            if (dirStr && [[NSFileManager defaultManager] fileExistsAtPath:dirStr]) {
+                panel.directoryURL = [NSURL fileURLWithPath:dirStr isDirectory:YES];
+            }
+        }
+
+        if (is_save && initial_filename && initial_filename[0]) {
+            NSString *fn = [NSString stringWithUTF8String:initial_filename];
+            if (fn) panel.nameFieldStringValue = [fn lastPathComponent];
+        }
+
+        /* Parse WinForms filter string: "Label|*.a;*.b|All files|*.*" */
+        NSMutableArray<NSString *> *labels = [NSMutableArray array];
+        NSMutableArray<NSString *> *patterns = [NSMutableArray array];
+        if (!is_directory && filters && filters[0]) {
+            NSString *fstr = [NSString stringWithUTF8String:filters];
+            if (fstr) {
+                NSArray<NSString *> *parts = [fstr componentsSeparatedByString:@"|"];
+                for (NSUInteger i = 0; i + 1 < parts.count; i += 2) {
+                    [labels addObject:parts[i]];
+                    [patterns addObject:parts[i + 1]];
+                }
+            }
+        }
+
+        MwfQzFilterAccessory *acc = [[MwfQzFilterAccessory alloc] init];
+        acc->panel = panel;
+        acc->patterns = patterns;
+
+        BOOL hasFilters = labels.count > 0;
+        BOOL hasCheckbox = (checkbox_label && checkbox_label[0] != '\0');
+
+        if (hasFilters || hasCheckbox) {
+            CGFloat accH = (hasFilters ? 32.0 : 0.0) + (hasCheckbox ? 26.0 : 0.0) + 12.0;
+            NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, accH)];
+            CGFloat y = 6.0;
+
+            if (hasCheckbox) {
+                NSString *cbTitle = [NSString stringWithUTF8String:checkbox_label] ?: @"";
+                NSButton *cb = [NSButton checkboxWithTitle:cbTitle target:nil action:nil];
+                cb.frame = NSMakeRect(8, y, 404, 22);
+                cb.state = (io_checkbox && *io_checkbox) ? NSControlStateValueOn : NSControlStateValueOff;
+                [container addSubview:cb];
+                acc->checkbox = cb;
+                y += 26.0;
+            }
+
+            if (hasFilters) {
+                NSTextField *lbl = [NSTextField labelWithString:@"Format:"];
+                lbl.frame = NSMakeRect(8, y + 4, 56, 20);
+                [container addSubview:lbl];
+
+                NSPopUpButton *pop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(66, y, 346, 26) pullsDown:NO];
+                for (NSString *l in labels) {
+                    [pop addItemWithTitle:l];
+                }
+                NSInteger sel = (filter_index >= 1 && filter_index <= (int)labels.count) ? (filter_index - 1) : 0;
+                [pop selectItemAtIndex:sel];
+                pop.target = acc;
+                pop.action = @selector(onFilterChanged:);
+                [container addSubview:pop];
+                acc->popup = pop;
+                [acc onFilterChanged:pop];
+            }
+
+            panel.accessoryView = container;
+            if (!is_save && [panel isKindOfClass:[NSOpenPanel class]]) {
+                ((NSOpenPanel *)panel).accessoryViewDisclosed = YES;
+            }
+        }
+
+        [NSApp activateIgnoringOtherApps:YES];
+        NSModalResponse resp = [panel runModal];
+        if (resp != NSModalResponseOK) {
+            return 0;
+        }
+
+        if (io_checkbox && acc->checkbox) {
+            *io_checkbox = (acc->checkbox.state == NSControlStateValueOn) ? 1 : 0;
+        }
+        if (out_filter_index) {
+            *out_filter_index = acc->popup ? (int)(acc->popup.indexOfSelectedItem + 1) : 0;
+        }
+
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        if (!is_save && [panel isKindOfClass:[NSOpenPanel class]]) {
+            for (NSURL *url in ((NSOpenPanel *)panel).URLs) {
+                if (url.path) [paths addObject:url.path];
+            }
+        } else if (panel.URL && panel.URL.path) {
+            [paths addObject:panel.URL.path];
+        }
+
+        NSString *joined = [paths componentsJoinedByString:@"\n"];
+        const char *utf8 = [joined UTF8String];
+        if (!utf8 || utf8[0] == '\0') return 0;
+        size_t len = strlen(utf8);
+        if (len >= (size_t)out_paths_max) len = (size_t)out_paths_max - 1;
+        memcpy(out_paths, utf8, len);
+        out_paths[len] = '\0';
+        return 1;
+    }
+}
