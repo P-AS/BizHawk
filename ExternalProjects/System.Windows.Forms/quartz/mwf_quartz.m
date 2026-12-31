@@ -366,6 +366,8 @@ static CGImageRef create_image_from_buffer(MwfQzWindow *win) {
     if (img) {
         self.layer.contentsScale = self.window ? self.window.backingScaleFactor : (qzWin->scale_120 / 120.0);
         self.layer.contentsGravity = kCAGravityResize;
+        self.layer.magnificationFilter = kCAFilterNearest;
+        self.layer.minificationFilter = kCAFilterNearest;
         self.layer.contents = (__bridge_transfer id)img;
     }
 }
@@ -530,11 +532,13 @@ int mwf_qz_poll_events(int timeout_ms, MwfQzEvent *out_events, int max_events) {
             limit = [NSDate dateWithTimeIntervalSinceNow:(double)timeout_ms / 1000.0];
         }
 
+        int pumped = 0;
         NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny
                                          untilDate:limit
                                             inMode:NSDefaultRunLoopMode
                                            dequeue:YES];
         while (ev != nil) {
+            pumped = 1;
             if (ev.type != NSEventTypeApplicationDefined) {
                 [NSApp sendEvent:ev];
             }
@@ -543,7 +547,9 @@ int mwf_qz_poll_events(int timeout_ms, MwfQzEvent *out_events, int max_events) {
                                        inMode:NSDefaultRunLoopMode
                                       dequeue:YES];
         }
-        [NSApp updateWindows];
+        if (pumped) {
+            [NSApp updateWindows];
+        }
     }
 
     int count = 0;
@@ -821,6 +827,8 @@ void mwf_qz_window_present(MwfQzWindow *win, int x, int y, int w, int h) {
             [CATransaction setDisableActions:YES];
             win->view.layer.contentsScale = win->nswin ? win->nswin.backingScaleFactor : 1.0;
             win->view.layer.contentsGravity = kCAGravityResize;
+            win->view.layer.magnificationFilter = kCAFilterNearest;
+            win->view.layer.minificationFilter = kCAFilterNearest;
             win->view.layer.contents = (__bridge_transfer id)img;
             [CATransaction commit];
             [CATransaction flush];

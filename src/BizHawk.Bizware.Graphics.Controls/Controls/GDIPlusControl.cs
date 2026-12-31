@@ -69,6 +69,16 @@ namespace BizHawk.Bizware.Graphics.Controls
 			_renderTarget.CreateBufferedGraphics();
 		}
 
+		protected override void OnPaint(PaintEventArgs e)
+		{
+			if (_renderTarget.BufferedGraphics is not null)
+			{
+				e.Graphics.CompositingMode = CompositingMode.SourceCopy;
+				e.Graphics.CompositingQuality = CompositingQuality.HighSpeed;
+				_renderTarget.BufferedGraphics.Render(e.Graphics);
+			}
+		}
+
 		public override void SwapBuffers()
 		{
 			if (_renderTarget.BufferedGraphics is null)

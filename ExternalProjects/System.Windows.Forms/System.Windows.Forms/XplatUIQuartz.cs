@@ -892,7 +892,12 @@ namespace System.Windows.Forms {
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
 			if (hwnd == null) return;
 			hwnd.enabled = Enable;
-			Invalidate (handle, new Rectangle (0, 0, hwnd.width, hwnd.height), false);
+			// Only invalidate child controls (buttons, textboxes, etc.) on enable toggle;
+			// invalidating a top-level Form wipes out non-WM_PAINT surfaces (like GDIPlusControl)
+			// when modal dialogs disable their owner.
+			if (hwnd.parent != null) {
+				Invalidate (handle, new Rectangle (0, 0, hwnd.width, hwnd.height), false);
+			}
 		}
 
 		internal override IntPtr SetParent (IntPtr handle, IntPtr parent)
@@ -1395,6 +1400,8 @@ namespace System.Windows.Forms {
 					float sy = (topInfo.Hwnd != null && topInfo.Hwnd.height > 0) ? (float) bh / topInfo.Hwnd.height : 1.0f;
 					if (sx != 1.0f || sy != 1.0f) {
 						g.ScaleTransform (sx, sy);
+						g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+						g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
 					}
 					Point off = GetOffsetInTopLevel (hwnd, true);
 					Rectangle clip = GetClipRectInTopLevel (hwnd, true);
@@ -1437,7 +1444,7 @@ namespace System.Windows.Forms {
 						if (child == null || !child.visible || child.zombie) continue;
 						Rectangle cBounds = new Rectangle (child.x, child.y, child.width, child.height);
 						Rectangle inter = Rectangle.Intersect (paintClipLocal, cBounds);
-						if (!inter.IsEmpty) {
+						if (!inter.IsEmpty && !GetClipRectInTopLevel (child, true).IsEmpty) {
 							int cw = child.ClientRect.Width > 0 ? child.ClientRect.Width : child.width;
 							int ch = child.ClientRect.Height > 0 ? child.ClientRect.Height : child.height;
 							Rectangle childLocal = new Rectangle (
@@ -1470,20 +1477,29 @@ namespace System.Windows.Forms {
 
 					Point off = GetOffsetInTopLevel (hwnd, client);
 					Rectangle visClip = GetClipRectInTopLevel (hwnd, client);
-					Rectangle invTop = new Rectangle (off.X + paintClipLocal.X, off.Y + paintClipLocal.Y,
-					                                  paintClipLocal.Width, paintClipLocal.Height);
-					Rectangle finalClip = Rectangle.Intersect (visClip, invTop);
-					if (finalClip.IsEmpty) finalClip = visClip;
+					if (visClip.IsEmpty) {
+						g.Dispose ();
+						shmBmp.Dispose ();
+						g = null;
+						shmBmp = null;
+					} else {
+						Rectangle invTop = new Rectangle (off.X + paintClipLocal.X, off.Y + paintClipLocal.Y,
+						                                  paintClipLocal.Width, paintClipLocal.Height);
+						Rectangle finalClip = Rectangle.Intersect (visClip, invTop);
+						if (finalClip.IsEmpty) finalClip = visClip;
 
-					if (sx != 1.0f || sy != 1.0f) {
-						g.ScaleTransform (sx, sy);
+						if (sx != 1.0f || sy != 1.0f) {
+							g.ScaleTransform (sx, sy);
+							g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+							g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+						}
+						g.SetClip (finalClip);
+						g.TranslateTransform (off.X, off.Y);
+						if (client && hwnd.user_clip != null) {
+							g.IntersectClip (hwnd.user_clip);
+						}
+						topDamage = finalClip;
 					}
-					g.SetClip (finalClip);
-					g.TranslateTransform (off.X, off.Y);
-					if (client && hwnd.user_clip != null) {
-						g.IntersectClip (hwnd.user_clip);
-					}
-					topDamage = finalClip;
 				}
 			}
 
@@ -2095,11 +2111,19 @@ namespace System.Windows.Forms {
 			if (initialized) mwf_qz_wakeup ();
 		}
 
+		private long last_poll_ticks;
+
 		internal override bool PeekMessage (object queue_id, ref MSG msg, IntPtr hWnd, int wFilterMin, int wFilterMax, uint flags)
 		{
+			bool remove = (flags & (uint) PeekMessageFlags.PM_REMOVE) != 0;
+			if (TryDequeueMessage (out msg, remove)) {
+				return true;
+			}
+			if (TryGetNextPaintMessage (out msg)) {
+				return true;
+			}
 			ProcessQuartzEvents (0);
 			CheckTimers (DateTime.UtcNow);
-			bool remove = (flags & (uint) PeekMessageFlags.PM_REMOVE) != 0;
 			if (TryDequeueMessage (out msg, remove)) {
 				return true;
 			}
@@ -2113,9 +2137,22 @@ namespace System.Windows.Forms {
 		internal override bool GetMessage (object queue_id, ref MSG msg, IntPtr hWnd, int wFilterMin, int wFilterMax)
 		{
 			while (true) {
-				ProcessQuartzEvents (0);
-				DrainPendingMenuClicks ();
-				CheckTimers (DateTime.UtcNow);
+				if (TryDequeueMessage (out msg, true)) {
+					if (msg.message == Msg.WM_QUIT) return false;
+					return true;
+				}
+
+				if (TryGetNextPaintMessage (out msg)) {
+					return true;
+				}
+
+				long nowTicks = DateTime.UtcNow.Ticks;
+				if (nowTicks - last_poll_ticks >= TimeSpan.TicksPerMillisecond) {
+					last_poll_ticks = nowTicks;
+					ProcessQuartzEvents (0);
+					DrainPendingMenuClicks ();
+					CheckTimers (DateTime.UtcNow);
+				}
 
 				if (TryDequeueMessage (out msg, true)) {
 					if (msg.message == Msg.WM_QUIT) return false;
@@ -2149,7 +2186,10 @@ namespace System.Windows.Forms {
 				}
 
 				int timeout = NextTimerTimeoutMs ();
+				last_poll_ticks = DateTime.UtcNow.Ticks;
 				ProcessQuartzEvents (timeout);
+				DrainPendingMenuClicks ();
+				CheckTimers (DateTime.UtcNow);
 			}
 		}
 
