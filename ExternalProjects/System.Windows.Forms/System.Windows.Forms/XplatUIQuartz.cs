@@ -672,10 +672,12 @@ namespace System.Windows.Forms {
 
 			window_texts.Remove (handle);
 			hwnd.Dispose ();
+			PostMessage (handle, Msg.WM_NULL, IntPtr.Zero, IntPtr.Zero);
 		}
 
 		private readonly Dictionary<uint, ToolStripItem> menu_items_by_id = new Dictionary<uint, ToolStripItem> ();
 		private readonly Dictionary<uint, IntPtr> native_submenus_by_id = new Dictionary<uint, IntPtr> ();
+		private readonly Queue<ToolStripItem> pending_menu_clicks = new Queue<ToolStripItem> ();
 		private uint next_menu_item_id = 1;
 		private MwfQzMenuOpenCallback menu_open_cb;
 		private IntPtr active_menu_form_hwnd = IntPtr.Zero;
@@ -854,6 +856,8 @@ namespace System.Windows.Forms {
 					}
 					InvalidateSubtree (hwnd, new Rectangle (0, 0, hwnd.width, hwnd.height));
 					info.NeedsPresent = true;
+				} else {
+					PostMessage (handle, Msg.WM_NULL, IntPtr.Zero, IntPtr.Zero);
 				}
 			} else if (wasVisible != visible) {
 				if (visible) {
@@ -1637,11 +1641,25 @@ namespace System.Windows.Forms {
 			mwf_qz_set_cursor (shape);
 		}
 
+		private void DrainPendingMenuClicks ()
+		{
+			while (pending_menu_clicks.Count > 0) {
+				ToolStripItem clicked = pending_menu_clicks.Dequeue ();
+				if (clicked != null && clicked.Enabled) {
+					try {
+						clicked.PerformClick ();
+					} catch {
+					}
+				}
+			}
+		}
+
 		private void ProcessQuartzEvents (int timeoutMs)
 		{
-			int count = mwf_qz_poll_events (timeoutMs, event_buf, event_buf.Length);
+			MwfQzEvent [] local_buf = new MwfQzEvent [256];
+			int count = mwf_qz_poll_events (timeoutMs, local_buf, local_buf.Length);
 			for (int i = 0; i < count; i++) {
-				MwfQzEvent ev = event_buf [i];
+				MwfQzEvent ev = local_buf [i];
 				IntPtr topHandle = new IntPtr ((long) ev.hwnd_id);
 				Hwnd topHwnd = Hwnd.ObjectFromHandle (topHandle);
 				QzWindowInfo topInfo = null;
@@ -1663,7 +1681,6 @@ namespace System.Windows.Forms {
 						if (newW != topHwnd.width || newH != topHwnd.height) {
 							topHwnd.width = newW;
 							topHwnd.height = newH;
-							mwf_qz_window_resize (topInfo.NativeWindow, newW, newH);
 							PerformNCCalc (topHwnd);
 							SyncControlGeometryRecursive (topHwnd);
 
@@ -1732,10 +1749,7 @@ namespace System.Windows.Forms {
 					case MWF_QZ_EVENT_MENU_CLICK: {
 						ToolStripItem clicked;
 						if (menu_items_by_id.TryGetValue (ev.code, out clicked) && clicked != null && clicked.Enabled) {
-							try {
-								clicked.PerformClick ();
-							} catch {
-							}
+							pending_menu_clicks.Enqueue (clicked);
 						}
 						break;
 					}
@@ -2100,6 +2114,7 @@ namespace System.Windows.Forms {
 		{
 			while (true) {
 				ProcessQuartzEvents (0);
+				DrainPendingMenuClicks ();
 				CheckTimers (DateTime.UtcNow);
 
 				if (TryDequeueMessage (out msg, true)) {
@@ -2211,6 +2226,7 @@ namespace System.Windows.Forms {
 					DispatchMessage (ref msg);
 				}
 				FlushPresents ();
+				DrainPendingMenuClicks ();
 			} finally {
 				in_doevents = prev;
 			}

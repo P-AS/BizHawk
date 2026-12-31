@@ -116,6 +116,8 @@ struct MwfQzWindow {
     int has_decorations;
     int visible;
     int destroyed;
+    int in_programmatic_resize;
+    int has_painted;
     NSTrackingArea *tracking_area;
 };
 
@@ -140,6 +142,7 @@ static void ensure_buffer(MwfQzWindow *win) {
     win->buf_w = pw;
     win->buf_h = ph;
     win->buf_stride = stride;
+    win->has_painted = 0;
 }
 
 static uint32_t window_state_flags(MwfQzWindow *win);
@@ -358,7 +361,7 @@ static CGImageRef create_image_from_buffer(MwfQzWindow *win) {
 }
 
 - (void)updateLayer {
-    if (!qzWin || qzWin->destroyed || !qzWin->pixels) return;
+    if (!qzWin || qzWin->destroyed || !qzWin->pixels || !qzWin->has_painted) return;
     CGImageRef img = create_image_from_buffer(qzWin);
     if (img) {
         self.layer.contentsScale = self.window ? self.window.backingScaleFactor : (qzWin->scale_120 / 120.0);
@@ -396,7 +399,7 @@ static uint32_t window_state_flags(MwfQzWindow *win) {
 
 - (void)windowDidResize:(NSNotification *)notification {
     (void)notification;
-    if (!qzWin || qzWin->destroyed) return;
+    if (!qzWin || qzWin->destroyed || qzWin->in_programmatic_resize) return;
     NSRect content = [self contentRectForFrameRect:self.frame];
     int nw = (int)llround(content.size.width);
     int nh = (int)llround(content.size.height);
@@ -514,9 +517,14 @@ void mwf_qz_wakeup(void) {
 int mwf_qz_poll_events(int timeout_ms, MwfQzEvent *out_events, int max_events) {
     if (!g_active || !out_events || max_events <= 0) return 0;
     if (getenv("MWF_QZ_DEBUG")) { static int pc=0; if (pc++ < 5) fprintf(stderr, "[MWF_QZ] poll_events#%d timeout=%d\n", pc, timeout_ms); }
+    int has_queued = 0;
+    pthread_mutex_lock(&g_eq_lock);
+    has_queued = (g_eq_head != g_eq_tail);
+    pthread_mutex_unlock(&g_eq_lock);
+
     @autoreleasepool {
         NSDate *limit;
-        if (timeout_ms <= 0) {
+        if (timeout_ms <= 0 || has_queued) {
             limit = [NSDate distantPast];
         } else {
             limit = [NSDate dateWithTimeIntervalSinceNow:(double)timeout_ms / 1000.0];
@@ -626,6 +634,7 @@ MwfQzWindow *mwf_qz_window_create(
         MwfQzContentView *view = [[MwfQzContentView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
         view->qzWin = win;
         view.wantsLayer = YES;
+        view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         nswin.contentView = view;
 
         double scale = nswin.backingScaleFactor;
@@ -737,10 +746,17 @@ void mwf_qz_window_resize(MwfQzWindow *win, int width, int height) {
     if (!win || win->destroyed || !win->nswin) return;
     if (width < 1) width = 1;
     if (height < 1) height = 1;
+    if (win->width == width && win->height == height) return;
     win->width = width;
     win->height = height;
     @autoreleasepool {
-        [win->nswin setContentSize:NSMakeSize(width, height)];
+        NSRect oldFrame = win->nswin.frame;
+        NSRect newFrame = [win->nswin frameRectForContentRect:NSMakeRect(0, 0, width, height)];
+        newFrame.origin.x = oldFrame.origin.x;
+        newFrame.origin.y = oldFrame.origin.y + oldFrame.size.height - newFrame.size.height;
+        win->in_programmatic_resize = 1;
+        [win->nswin setFrame:newFrame display:NO];
+        win->in_programmatic_resize = 0;
         ensure_buffer(win);
     }
 }
@@ -798,6 +814,7 @@ void mwf_qz_window_present(MwfQzWindow *win, int x, int y, int w, int h) {
         if (!win->view.layer) {
             win->view.wantsLayer = YES;
         }
+        win->has_painted = 1;
         CGImageRef img = create_image_from_buffer(win);
         if (img) {
             [CATransaction begin];
@@ -806,6 +823,7 @@ void mwf_qz_window_present(MwfQzWindow *win, int x, int y, int w, int h) {
             win->view.layer.contentsGravity = kCAGravityResize;
             win->view.layer.contents = (__bridge_transfer id)img;
             [CATransaction commit];
+            [CATransaction flush];
         }
     }
 }
