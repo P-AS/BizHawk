@@ -11,6 +11,7 @@
 
 static int g_initialized = 0;
 static int g_active = 0;
+static volatile int g_wakeup_pending = 0;
 static int g_cursor_hidden = 0;
 static int g_cursor_shape = 0;
 static uint32_t g_last_mods = 0;
@@ -519,6 +520,7 @@ int mwf_qz_is_active(void) {
 
 void mwf_qz_wakeup(void) {
     if (!g_active) return;
+    if (__sync_lock_test_and_set(&g_wakeup_pending, 1)) return;
     @autoreleasepool {
         NSEvent *ev = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                          location:NSZeroPoint
@@ -535,6 +537,7 @@ void mwf_qz_wakeup(void) {
 
 int mwf_qz_poll_events(int timeout_ms, MwfQzEvent *out_events, int max_events) {
     if (!g_active || !out_events || max_events <= 0) return 0;
+    __sync_lock_release(&g_wakeup_pending);
     if (getenv("MWF_QZ_DEBUG")) { static int pc=0; if (pc++ < 5) fprintf(stderr, "[MWF_QZ] poll_events#%d timeout=%d\n", pc, timeout_ms); }
     int has_queued = 0;
     pthread_mutex_lock(&g_eq_lock);

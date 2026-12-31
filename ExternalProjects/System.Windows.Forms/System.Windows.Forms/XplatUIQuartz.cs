@@ -1197,6 +1197,7 @@ namespace System.Windows.Forms {
 		private void InvalidateSubtree (Hwnd hwnd, Rectangle rc)
 		{
 			if (hwnd == null || hwnd.zombie || !IsEffectivelyVisible (hwnd)) return;
+			if (hwnd.parent != null && GetClipRectInTopLevel (hwnd, false).IsEmpty) return;
 			if (rc.Width <= 0 || rc.Height <= 0) {
 				rc = new Rectangle (0, 0, Math.Max (1, hwnd.width), Math.Max (1, hwnd.height));
 			}
@@ -1493,23 +1494,18 @@ namespace System.Windows.Forms {
 			}
 
 			if (topInfo != null && topInfo.NativeWindow != IntPtr.Zero) {
-				int bw, bh, stride;
-				IntPtr bufPtr = mwf_qz_window_get_buffer (topInfo.NativeWindow, out bw, out bh, out stride);
-				if (bufPtr != IntPtr.Zero && bw > 0 && bh > 0) {
-					shmBmp = new Bitmap (bw, bh, stride, PixelFormat.Format32bppPArgb, bufPtr);
-					g = Graphics.FromImage (shmBmp);
+				Rectangle visClip = GetClipRectInTopLevel (hwnd, client);
+				if (!visClip.IsEmpty) {
+					int bw, bh, stride;
+					IntPtr bufPtr = mwf_qz_window_get_buffer (topInfo.NativeWindow, out bw, out bh, out stride);
+					if (bufPtr != IntPtr.Zero && bw > 0 && bh > 0) {
+						shmBmp = new Bitmap (bw, bh, stride, PixelFormat.Format32bppPArgb, bufPtr);
+						g = Graphics.FromImage (shmBmp);
 
-					float sx = (topInfo.Hwnd != null && topInfo.Hwnd.width > 0) ? (float) bw / topInfo.Hwnd.width : 1.0f;
-					float sy = (topInfo.Hwnd != null && topInfo.Hwnd.height > 0) ? (float) bh / topInfo.Hwnd.height : 1.0f;
+						float sx = (topInfo.Hwnd != null && topInfo.Hwnd.width > 0) ? (float) bw / topInfo.Hwnd.width : 1.0f;
+						float sy = (topInfo.Hwnd != null && topInfo.Hwnd.height > 0) ? (float) bh / topInfo.Hwnd.height : 1.0f;
 
-					Point off = GetOffsetInTopLevel (hwnd, client);
-					Rectangle visClip = GetClipRectInTopLevel (hwnd, client);
-					if (visClip.IsEmpty) {
-						g.Dispose ();
-						shmBmp.Dispose ();
-						g = null;
-						shmBmp = null;
-					} else {
+						Point off = GetOffsetInTopLevel (hwnd, client);
 						Rectangle invTop = new Rectangle (off.X + paintClipLocal.X, off.Y + paintClipLocal.Y,
 						                                  paintClipLocal.Width, paintClipLocal.Height);
 						Rectangle finalClip = Rectangle.Intersect (visClip, invTop);
