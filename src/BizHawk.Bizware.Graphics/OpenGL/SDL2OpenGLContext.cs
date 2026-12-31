@@ -154,7 +154,7 @@ namespace BizHawk.Bizware.Graphics
 				}
 			}
 
-			if (OSTailoredCode.IsUnixHost)
+			if (OSTailoredCode.IsUnixHost && OSTailoredCode.CurrentOS is not OSTailoredCode.DistinctOS.macOS)
 			{
 				// make sure that Linux uses the x11 video driver
 				// we need this as mono winforms uses x11
@@ -177,7 +177,7 @@ namespace BizHawk.Bizware.Graphics
 				throw new Exception($"Could not init SDL video! SDL Error: {SDL_GetError()}");
 			}
 
-			if (OSTailoredCode.IsUnixHost)
+			if (OSTailoredCode.IsUnixHost && OSTailoredCode.CurrentOS is not OSTailoredCode.DistinctOS.macOS)
 			{
 				// if we fail to load EGL, we'll just try again with GLX...
 				var loadGlx = SDL_GL_LoadLibrary(null) != 0;

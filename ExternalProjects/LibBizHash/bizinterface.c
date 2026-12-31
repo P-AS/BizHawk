@@ -3,18 +3,27 @@
 
 __attribute__((visibility("default")))
 crc32_func BizCalcCrcFunc(void) {
+#if defined(__x86_64__) || defined(_M_X64)
 	x86_check_features();
 	return (x86_cpu_has_pclmulqdq && x86_cpu_has_sse41) ? &crc32_pclmulqdq : &crc32_braid;
+#else
+	return &crc32_braid;
+#endif
 }
 
 __attribute__((visibility("default")))
 bool BizSupportsShaInstructions(void) {
+#if defined(__x86_64__) || defined(_M_X64)
 	x86_check_features();
 	return x86_cpu_has_sha && x86_cpu_has_sse41;
+#else
+	return false;
+#endif
 }
 
 __attribute__((visibility("default")))
 void BizCalcSha1(uint32_t state[5], const uint8_t data[], uint32_t length) {
+#if defined(__x86_64__) || defined(_M_X64)
 	x86_check_features();
 
 	uint64_t bit_length = length * 8ULL;
@@ -51,4 +60,9 @@ void BizCalcSha1(uint32_t state[5], const uint8_t data[], uint32_t length) {
 	state[2] = __builtin_bswap32(state[2]);
 	state[3] = __builtin_bswap32(state[3]);
 	state[4] = __builtin_bswap32(state[4]);
+#else
+	(void)state;
+	(void)data;
+	(void)length;
+#endif
 }

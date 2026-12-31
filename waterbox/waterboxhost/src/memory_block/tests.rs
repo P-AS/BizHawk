@@ -258,11 +258,12 @@ fn test_regular_fault_on_new_stack() -> TestResult {
 			std::ptr::copy_nonoverlapping(code.as_ptr() as *const u8, ptr.as_mut_ptr(), code.len() * 4);
 		}
 
+		let data_off = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { host_page_size() } else { 0x1000 };
 		b.mprotect(AddressRange { start: 0x36f00000000, size: 0x1000 }, Protection::RX)?;
-		b.mprotect(AddressRange { start: 0x36f00001000, size: 0x1000 }, Protection::RW)?;
+		b.mprotect(AddressRange { start: 0x36f00000000 + data_off, size: 0x1000 }, Protection::RW)?;
 		b.mprotect(AddressRange { start: 0x36f00008000, size: 0x8000 }, Protection::RWStack)?;
 		let tmp_rsp = addr.end();
-		let dest_ptr: usize = 0x36f00001000;
+		let dest_ptr: usize = 0x36f00000000 + data_off;
 		#[cfg(target_arch = "x86_64")]
 		let res = transmute::<_, extern "sysv64" fn(rsp: usize, dest: usize) -> isize>(addr.start)(tmp_rsp, dest_ptr);
 		#[cfg(target_arch = "aarch64")]
@@ -271,10 +272,10 @@ fn test_regular_fault_on_new_stack() -> TestResult {
 		b.get_stack_dirty();
 
 		assert!(b.pages[0].dirty);
-		assert!(b.pages[1].dirty);
+		assert!(b.pages[data_off >> PAGESHIFT].dirty);
 		if group_pages() == 1 {
 			assert!(!b.pages[2].dirty);
-		} else if group_pages() <= 4 {
+		} else if group_pages() <= 4 && data_off == 0x1000 {
 			assert!(!b.pages[4].dirty);
 		}
 
@@ -408,8 +409,10 @@ fn test_thready_stack() -> TestResult {
 				b.activate();
 
 				blocker.wait();
-				b.mmap_fixed(addr, Protection::RWX, true)?;
-				b.mprotect(AddressRange { start: addr.start + PAGESIZE, size: PAGESIZE * 7 }, Protection::RWStack)?;
+				let code_size = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { host_page_size() } else { PAGESIZE };
+				let code_prot = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { Protection::RW } else { Protection::RWX };
+				b.mmap_fixed(addr, code_prot, true)?;
+				b.mprotect(AddressRange { start: addr.start + code_size, size: addr.size - code_size }, Protection::RWStack)?;
 
 				let ptr = b.addr.slice_mut();
 				#[cfg(target_arch = "x86_64")]
@@ -434,6 +437,9 @@ fn test_thready_stack() -> TestResult {
 						0xd65f03c0, // ret
 					];
 					std::ptr::copy_nonoverlapping(code.as_ptr() as *const u8, ptr.as_mut_ptr(), code.len() * 4);
+				}
+				if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+					b.mprotect(AddressRange { start: addr.start, size: code_size }, Protection::RX)?;
 				}
 
 				b.seal()?;

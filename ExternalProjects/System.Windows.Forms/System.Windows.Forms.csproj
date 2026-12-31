@@ -951,6 +951,7 @@
     <Compile Include="System.Windows.Forms\XEventQueue.cs" />
     <Compile Include="System.Windows.Forms\XplatUI.cs" />
     <Compile Include="System.Windows.Forms\XplatUICarbon.cs" />
+    <Compile Include="System.Windows.Forms\XplatUIQuartz.cs" />
     <Compile Include="System.Windows.Forms\XplatUIDriver.cs" />
     <Compile Include="System.Windows.Forms\XplatUIStructs.cs" />
     <Compile Include="System.Windows.Forms\XplatUIWin32.cs" />

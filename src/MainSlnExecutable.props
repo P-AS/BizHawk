@@ -18,7 +18,11 @@
 	<ItemGroup Condition=" '$(OS)' != 'Windows_NT' ">
 		<UnixMonoGacAssets Include="$(MSBuildProjectDirectory)/../../Dist/gac/**/*" />
 	</ItemGroup>
-	<ItemGroup Condition=" '$(OS)' != 'Windows_NT' AND '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64' ">
+	<ItemGroup Condition=" $([MSBuild]::IsOSPlatform('OSX')) AND '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64' ">
+		<None Include="$(MSBuildProjectDirectory)/../../Assets/**/*.*" Exclude="$(MSBuildProjectDirectory)/../../Assets/dll/*.so;$(MSBuildProjectDirectory)/../../Assets/dll/*.wbx.zst" LinkBase=".." CopyToOutputDirectory="PreserveNewest" />
+		<Arm64NativeAssets Include="$(MSBuildProjectDirectory)/../../Dist/arm64/*.wbx.zst" />
+	</ItemGroup>
+	<ItemGroup Condition=" '$(OS)' != 'Windows_NT' AND !$([MSBuild]::IsOSPlatform('OSX')) AND '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64' ">
 		<None Include="$(MSBuildProjectDirectory)/../../Assets/**/*.*" Exclude="$(MSBuildProjectDirectory)/../../Assets/dll/*.so;$(MSBuildProjectDirectory)/../../Assets/dll/*.wbx.zst" LinkBase=".." CopyToOutputDirectory="PreserveNewest" />
 		<Arm64NativeAssets Include="$(MSBuildProjectDirectory)/../../Dist/arm64/*" />
 	</ItemGroup>

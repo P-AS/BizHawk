@@ -2,7 +2,16 @@
 set -e
 cd "$(dirname "$(realpath "$0")")"
 
-make -C wayland
+OS="$(uname -s)"
+if [ "$OS" = "Darwin" ]; then
+	make -C quartz
+	NATIVE_LIB="quartz/libmwf_quartz.dylib"
+	NATIVE_NAME="libmwf_quartz.dylib"
+else
+	make -C wayland
+	NATIVE_LIB="wayland/libmwf_wayland.so"
+	NATIVE_NAME="libmwf_wayland.so"
+fi
 
 if [ ! -f common/Consts.cs ]; then
 	sed -e 's/@MONO_VERSION@/6.12.0.206/g' -e 's/@MONO_CORLIB_VERSION@/1051100001/g' common/Consts.cs.in > common/Consts.cs
@@ -26,22 +35,24 @@ mcs /target:library /out:build/System.Windows.Forms.dll \
 
 BIZROOT="$(realpath ../..)"
 ARCH="$(uname -m)"
-if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+if [ "$OS" = "Darwin" ]; then
+	NATIVE_DEST="$BIZROOT/Assets/dll"
+elif [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
 	NATIVE_DEST="$BIZROOT/Dist/arm64"
 else
 	NATIVE_DEST="$BIZROOT/Assets/dll"
 fi
 mkdir -p "$NATIVE_DEST"
-install -m 755 wayland/libmwf_wayland.so "$NATIVE_DEST/libmwf_wayland.so"
+install -m 755 "$NATIVE_LIB" "$NATIVE_DEST/$NATIVE_NAME"
 
 GAC_DEST="$BIZROOT/Dist/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
 mkdir -p "$GAC_DEST"
 install -m 644 build/System.Windows.Forms.dll "$GAC_DEST/System.Windows.Forms.dll"
 
 if [ -d "$BIZROOT/output/dll" ]; then
-	install -m 755 wayland/libmwf_wayland.so "$BIZROOT/output/dll/libmwf_wayland.so"
+	install -m 755 "$NATIVE_LIB" "$BIZROOT/output/dll/$NATIVE_NAME"
 	OUT_GAC="$BIZROOT/output/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
 	mkdir -p "$OUT_GAC"
 	install -m 644 build/System.Windows.Forms.dll "$OUT_GAC/System.Windows.Forms.dll"
 fi
-echo "Installed System.Windows.Forms.dll (with native Wayland backend) and libmwf_wayland.so"
+echo "Installed System.Windows.Forms.dll and $NATIVE_NAME"

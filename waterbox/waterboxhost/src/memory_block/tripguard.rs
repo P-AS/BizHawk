@@ -132,6 +132,10 @@ mod trip_pal {
 	type SaHandler = unsafe extern "C" fn(i32) -> ();
 	type SaSigaction = unsafe extern "C" fn(i32, *const siginfo_t, *const ucontext_t) -> ();
 	static mut SA_OLD: Option<Box<sigaction>> = None;
+	// macOS delivers SIGBUS (not SIGSEGV) for protection violations on mapped memory,
+	// which is exactly the fault the tripguard catches, so we hook it as well.
+	#[cfg(target_os = "macos")]
+	static mut SA_OLD_BUS: Option<Box<sigaction>> = None;
 
 	#[cfg(target_arch = "x86_64")]
 	unsafe fn is_write_fault(ucontext: *const ucontext_t) -> bool {
@@ -203,6 +207,9 @@ mod trip_pal {
 				_ => false
 			};
 			if rethrow {
+				#[cfg(target_os = "macos")]
+				let sa_old = if sig == SIGBUS { SA_OLD_BUS.as_ref().unwrap() } else { SA_OLD.as_ref().unwrap() };
+				#[cfg(not(target_os = "macos"))]
 				let sa_old = SA_OLD.as_ref().unwrap();
 				if sa_old.sa_flags & SA_SIGINFO != 0 {
 					transmute::<usize, SaSigaction>(sa_old.sa_sigaction)(sig, info, ucontext);
@@ -222,6 +229,11 @@ mod trip_pal {
 			};
 			sigfillset(&mut sa.sa_mask);
 			assert!(sigaction(SIGSEGV, &sa, &mut **SA_OLD.as_mut().unwrap() as *mut sigaction) == 0, "sigaction failed");
+			#[cfg(target_os = "macos")]
+			{
+				SA_OLD_BUS = Some(Box::new(zeroed()));
+				assert!(sigaction(SIGBUS, &sa, &mut **SA_OLD_BUS.as_mut().unwrap() as *mut sigaction) == 0, "sigaction SIGBUS failed");
+			}
 		}
 	}
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 
 using Silk.NET.OpenGL;
 
+using BizHawk.Common;
 using BizHawk.Common.CollectionExtensions;
 
 namespace BizHawk.Bizware.Graphics
@@ -41,7 +42,9 @@ namespace BizHawk.Bizware.Graphics
 		}
 
 		public static bool SupportsVersion(int major, int minor)
-			=> _glSupport.GetValueOrPut(PackGLVersion(major, minor),
-				static version => CheckVersion(version / 10, version % 10));
+			// Report no host GL on macOS so frontend and cores use software rendering cleanly.
+			=> OSTailoredCode.CurrentOS != OSTailoredCode.DistinctOS.macOS
+				&& _glSupport.GetValueOrPut(PackGLVersion(major, minor),
+					static version => CheckVersion(version / 10, version % 10));
 	}
 }

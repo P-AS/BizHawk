@@ -451,7 +451,18 @@ impl MemoryBlock {
 		if held {
 			w = false;
 		}
-		if x {
+		#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+		let res = if x {
+			Protection::RX
+		} else if w {
+			Protection::RW
+		} else if r {
+			Protection::R
+		} else {
+			Protection::None
+		};
+		#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+		let res = if x {
 			if w { Protection::RWX } else { Protection::RX }
 		} else if w {
 			Protection::RW
@@ -459,7 +470,8 @@ impl MemoryBlock {
 			Protection::R
 		} else {
 			Protection::None
-		}
+		};
+		res
 	}
 
 	pub(crate) fn group_range(&self, first: usize, end: usize) -> AddressRange {

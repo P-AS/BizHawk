@@ -13,15 +13,29 @@ namespace BizHawk.Common
 
 	public class DynamicLibraryImportResolver : IDisposable, IImportResolver
 	{
+		/// <summary>
+		/// Maps a bare library name to the host's conventional filename:
+		/// <c>name.dll</c> on Windows, <c>libname.dylib</c> on macOS, and <c>libname.so</c> on Linux/BSD.
+		/// </summary>
+		public static string PlatformFileName(string baseName) => OSTailoredCode.CurrentOS switch
+		{
+			OSTailoredCode.DistinctOS.Windows => $"{baseName}.dll",
+			OSTailoredCode.DistinctOS.macOS => $"lib{baseName}.dylib",
+			_ => $"lib{baseName}.so", // Linux/BSD
+		};
+
 		private IntPtr _p;
 
 		public readonly bool HasLimitedLifetime;
 
+		/// <param name="dllName">Bare library name, or an explicit filename/path (including versioned sonames).</param>
 		/// <param name="hasLimitedLifetime">will never be unloaded iff false (like <see cref="DllImportAttribute">[DllImport]</see>)</param>
 		public DynamicLibraryImportResolver(string dllName, bool hasLimitedLifetime = true)
 		{
 			// on Windows, SetDllDirectoryW is used to adjust .dll searches
 			// on Linux, LD_LIBRARY_PATH is set to adjust .so searches
+			// on macOS, DYLD_LIBRARY_PATH is set to adjust .dylib searches
+			if (dllName.IndexOfAny([ '/', '\\', '.' ]) < 0) dllName = PlatformFileName(dllName);
 			_p = OSTailoredCode.LinkedLibManager.LoadOrThrow(dllName);
 			HasLimitedLifetime = hasLimitedLifetime;
 			if (!hasLimitedLifetime) GC.SuppressFinalize(this);

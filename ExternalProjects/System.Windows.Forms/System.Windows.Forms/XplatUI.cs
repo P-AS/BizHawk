@@ -114,7 +114,11 @@ namespace System.Windows.Forms {
 						} else {
 							string os = Marshal.PtrToStringAnsi (buf);
 							if (os == "Darwin") {
-								driver=XplatUICarbon.GetInstance ();
+								if (XplatUIQuartz.TryProbeQuartz ()) {
+									driver = XplatUIQuartz.GetInstance ();
+								} else {
+									driver = XplatUICarbon.GetInstance ();
+								}
 							} else {
 								bool forceX11 = Environment.GetEnvironmentVariable ("MONO_MWF_FORCE_X11") != null;
 								bool hasWayland = !String.IsNullOrEmpty (Environment.GetEnvironmentVariable ("WAYLAND_DISPLAY"))

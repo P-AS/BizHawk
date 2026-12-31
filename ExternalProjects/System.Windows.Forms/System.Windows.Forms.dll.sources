@@ -809,6 +809,7 @@ System.Windows.Forms/X11Structs.cs
 System.Windows.Forms/XEventQueue.cs
 System.Windows.Forms/XplatUI.cs
 System.Windows.Forms/XplatUICarbon.cs
+System.Windows.Forms/XplatUIQuartz.cs
 System.Windows.Forms/XplatUIDriver.cs
 System.Windows.Forms/XplatUIStructs.cs
 System.Windows.Forms/XplatUIWayland.cs

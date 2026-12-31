@@ -32,7 +32,7 @@ impl ThunkManager {
 		// Allocate enough space for at least 128 thunks, rounded up to host page size
 		let min_size = 128 * THUNK_SIZE;
 		let size = host_align_up(min_size);
-		let addr = pal::map_anon(AddressRange { start: 0, size }, Protection::RWX)?;
+		let addr = pal::map_anon(AddressRange { start: 0, size }, Protection::RW)?;
 		Ok(ThunkManager {
 			memory: addr,
 			lookup: HashMap::new(),
@@ -92,6 +92,7 @@ impl ThunkManager {
 			Err(anyhow!("No room for another thunk!"))
 		} else {
 			unsafe {
+				pal::protect(self.memory, Protection::RW)?;
 				let dest = &mut &mut self.memory.slice_mut()[offset..offset + THUNK_SIZE];
 				// ldr x9, [pc, #16]
 				bin::writeval::<u32>(dest, 0x58000089)?;
@@ -108,6 +109,7 @@ impl ThunkManager {
 				// .quad <call_guest_impl>
 				bin::writeval(dest, CALL_GUEST_IMPL_ADDR)?;
 
+				pal::protect(self.memory, Protection::RX)?;
 				flush_icache(p, THUNK_SIZE);
 				self.lookup.insert(guest_entry_point, p);
 				Ok(p)
