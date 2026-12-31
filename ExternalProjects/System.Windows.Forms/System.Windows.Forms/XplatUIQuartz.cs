@@ -835,7 +835,7 @@ namespace System.Windows.Forms {
 						Control c = form.Controls [i];
 						if (c == null || c == strip || c.Dock != DockStyle.None) continue;
 						if ((c.Anchor & AnchorStyles.Top) == 0) continue;
-						if (c.Top >= menuHeight - 4) {
+						if (c.Top >= 16) {
 							int dy = Math.Min (menuHeight, c.Top);
 							c.Top -= dy;
 							if ((c.Anchor & AnchorStyles.Bottom) != 0) {
