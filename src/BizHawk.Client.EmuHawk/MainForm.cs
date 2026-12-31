@@ -1479,17 +1479,18 @@ namespace BizHawk.Client.EmuHawk
 
 		private void SynchChrome()
 		{
+			var useMacGlobalMenu = OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS;
 			if (_inFullscreen)
 			{
 				// TODO - maybe apply a hack tracked during fullscreen here to override it
 				FormBorderStyle = FormBorderStyle.None;
-				MainMenuStrip.Visible = Config.DispChromeMenuFullscreen && !_argParser._chromeless;
+				MainMenuStrip.Visible = !useMacGlobalMenu && Config.DispChromeMenuFullscreen && !_argParser._chromeless;
 				MainStatusBar.Visible = Config.DispChromeStatusBarFullscreen && !_argParser._chromeless;
 			}
 			else
 			{
 				MainStatusBar.Visible = Config.DispChromeStatusBarWindowed && !_argParser._chromeless;
-				MainMenuStrip.Visible = Config.DispChromeMenuWindowed && !_argParser._chromeless;
+				MainMenuStrip.Visible = !useMacGlobalMenu && Config.DispChromeMenuWindowed && !_argParser._chromeless;
 				MaximizeBox = MinimizeBox = Config.DispChromeCaptionWindowed && !_argParser._chromeless;
 				if (Config.DispChromeFrameWindowed == 0 || _argParser._chromeless)
 				{

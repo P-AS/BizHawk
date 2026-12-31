@@ -29,6 +29,7 @@ namespace System.Windows.Forms {
 		private const int MWF_QZ_EVENT_FOCUS_OUT = 10;
 		private const int MWF_QZ_EVENT_POPUP_DONE = 11;
 		private const int MWF_QZ_EVENT_SCALE = 12;
+		private const int MWF_QZ_EVENT_MENU_CLICK = 13;
 
 		private const int MWF_QZ_STATE_MAXIMIZED = 1 << 0;
 		private const int MWF_QZ_STATE_FULLSCREEN = 1 << 1;
@@ -136,6 +137,33 @@ namespace System.Windows.Forms {
 
 		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
 		private static extern int mwf_qz_clipboard_get_text (byte [] out_buf, int max_len);
+
+		[UnmanagedFunctionPointer (CallingConvention.Cdecl)]
+		private delegate void MwfQzMenuOpenCallback (uint item_id);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern void mwf_qz_menu_set_open_callback (MwfQzMenuOpenCallback cb);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern void mwf_qz_menu_clear ([MarshalAs (UnmanagedType.LPUTF8Str)] string app_name);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr mwf_qz_menu_add_top ([MarshalAs (UnmanagedType.LPUTF8Str)] string title, uint item_id);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern IntPtr mwf_qz_menu_add_item (
+			IntPtr parent_menu,
+			[MarshalAs (UnmanagedType.LPUTF8Str)] string title,
+			[MarshalAs (UnmanagedType.LPUTF8Str)] string key_equiv,
+			uint key_mods,
+			uint item_id,
+			int enabled,
+			int checked_state,
+			int is_separator,
+			int has_submenu);
+
+		[DllImport (LIBQZ, CallingConvention = CallingConvention.Cdecl)]
+		private static extern void mwf_qz_menu_clear_children (IntPtr submenu);
 
 
 		#endregion
@@ -646,6 +674,151 @@ namespace System.Windows.Forms {
 			hwnd.Dispose ();
 		}
 
+		private readonly Dictionary<uint, ToolStripItem> menu_items_by_id = new Dictionary<uint, ToolStripItem> ();
+		private readonly Dictionary<uint, IntPtr> native_submenus_by_id = new Dictionary<uint, IntPtr> ();
+		private uint next_menu_item_id = 1;
+		private MwfQzMenuOpenCallback menu_open_cb;
+		private IntPtr active_menu_form_hwnd = IntPtr.Zero;
+
+		private void EnsureMenuCallback ()
+		{
+			if (menu_open_cb == null) {
+				menu_open_cb = new MwfQzMenuOpenCallback (OnNativeMenuOpen);
+				mwf_qz_menu_set_open_callback (menu_open_cb);
+			}
+		}
+
+		private static void ConvertShortcutKeys (Keys keys, out string keyEquiv, out uint mods)
+		{
+			keyEquiv = String.Empty;
+			mods = 0;
+			if (keys == Keys.None) return;
+
+			if ((keys & Keys.Control) != 0) mods |= MWF_QZ_MOD_SUPER; // Map Ctrl -> Cmd on macOS
+			if ((keys & Keys.Alt) != 0) mods |= MWF_QZ_MOD_ALT;
+			if ((keys & Keys.Shift) != 0) mods |= MWF_QZ_MOD_SHIFT;
+
+			Keys kc = keys & Keys.KeyCode;
+			if (kc >= Keys.A && kc <= Keys.Z) {
+				keyEquiv = ((char) ('a' + (kc - Keys.A))).ToString ();
+			} else if (kc >= Keys.D0 && kc <= Keys.D9) {
+				keyEquiv = ((char) ('0' + (kc - Keys.D0))).ToString ();
+			} else if (kc >= Keys.F1 && kc <= Keys.F12) {
+				keyEquiv = ((char) (0xF704 + (kc - Keys.F1))).ToString ();
+			} else if (kc == Keys.Return) {
+				keyEquiv = "\r";
+			} else if (kc == Keys.Escape) {
+				keyEquiv = "\u001b";
+			} else if (kc == Keys.Delete) {
+				keyEquiv = "\u007f";
+			} else if (kc == Keys.Back) {
+				keyEquiv = "\b";
+			} else if (kc == Keys.Tab) {
+				keyEquiv = "\t";
+			} else if (kc == Keys.Space) {
+				keyEquiv = " ";
+			}
+		}
+
+		private void PopulateNativeSubmenu (IntPtr nativeMenu, ToolStripItemCollection items)
+		{
+			if (nativeMenu == IntPtr.Zero || items == null) return;
+			for (int i = 0; i < items.Count; i++) {
+				ToolStripItem item = items [i];
+				if (item == null || !item.Available) continue;
+
+				if (item is ToolStripSeparator) {
+					mwf_qz_menu_add_item (nativeMenu, String.Empty, String.Empty, 0, 0, 0, 0, 1, 0);
+					continue;
+				}
+
+				uint id = next_menu_item_id++;
+				menu_items_by_id [id] = item;
+
+				ToolStripDropDownItem ddi = item as ToolStripDropDownItem;
+				ToolStripMenuItem mi = item as ToolStripMenuItem;
+				bool hasSub = ddi != null && (ddi.HasDropDownItems || ddi.DropDownItems.Count > 0);
+				string keyEquiv = String.Empty;
+				uint keyMods = 0;
+				if (!hasSub && mi != null && mi.ShortcutKeys != Keys.None) {
+					ConvertShortcutKeys (mi.ShortcutKeys, out keyEquiv, out keyMods);
+				}
+
+				IntPtr childSub = mwf_qz_menu_add_item (
+					nativeMenu,
+					item.Text ?? String.Empty,
+					keyEquiv,
+					keyMods,
+					id,
+					item.Enabled ? 1 : 0,
+					(mi != null && mi.Checked) ? 1 : 0,
+					0,
+					hasSub ? 1 : 0);
+
+				if (hasSub && childSub != IntPtr.Zero) {
+					native_submenus_by_id [id] = childSub;
+					PopulateNativeSubmenu (childSub, ddi.DropDownItems);
+				}
+			}
+		}
+
+		private void OnNativeMenuOpen (uint itemId)
+		{
+			ToolStripItem item;
+			IntPtr sub;
+			if (!menu_items_by_id.TryGetValue (itemId, out item)) return;
+			if (!native_submenus_by_id.TryGetValue (itemId, out sub) || sub == IntPtr.Zero) return;
+
+			ToolStripDropDownItem ddi = item as ToolStripDropDownItem;
+			if (ddi == null) return;
+
+			try {
+				ddi.RaiseDropDownOpeningForQuartz ();
+			} catch {
+			}
+
+			mwf_qz_menu_clear_children (sub);
+			PopulateNativeSubmenu (sub, ddi.DropDownItems);
+		}
+
+		private void SyncGlobalMenuBarForHwnd (IntPtr handle)
+		{
+			if (handle == IntPtr.Zero) return;
+			Form form = Control.FromHandle (handle) as Form;
+			if (form == null) return;
+			MenuStrip strip = form.MainMenuStrip;
+			if (strip == null) return;
+
+			EnsureMenuCallback ();
+			active_menu_form_hwnd = handle;
+
+			if (strip.Visible) {
+				strip.Visible = false;
+			}
+
+			menu_items_by_id.Clear ();
+			native_submenus_by_id.Clear ();
+			next_menu_item_id = 1;
+
+			string appName = !String.IsNullOrEmpty (Application.ProductName) ? Application.ProductName : "EmuHawk";
+			mwf_qz_menu_clear (appName);
+
+			for (int i = 0; i < strip.Items.Count; i++) {
+				ToolStripItem top = strip.Items [i];
+				if (top == null || !top.Available) continue;
+				uint id = next_menu_item_id++;
+				menu_items_by_id [id] = top;
+				IntPtr sub = mwf_qz_menu_add_top (top.Text ?? String.Empty, id);
+				if (sub != IntPtr.Zero) {
+					native_submenus_by_id [id] = sub;
+					ToolStripDropDownItem ddi = top as ToolStripDropDownItem;
+					if (ddi != null) {
+						PopulateNativeSubmenu (sub, ddi.DropDownItems);
+					}
+				}
+			}
+		}
+
 		internal override bool SetVisible (IntPtr handle, bool visible, bool activate)
 		{
 			Hwnd hwnd = Hwnd.ObjectFromHandle (handle);
@@ -677,6 +850,7 @@ namespace System.Windows.Forms {
 							SendMessage (prev, Msg.WM_ACTIVATE, (IntPtr) WindowActiveFlags.WA_INACTIVE, handle);
 						}
 						SendMessage (handle, Msg.WM_ACTIVATE, (IntPtr) WindowActiveFlags.WA_ACTIVE, prev);
+						SyncGlobalMenuBarForHwnd (handle);
 					}
 					InvalidateSubtree (hwnd, new Rectangle (0, 0, hwnd.width, hwnd.height));
 					info.NeedsPresent = true;
@@ -1222,6 +1396,8 @@ namespace System.Windows.Forms {
 					Rectangle clip = GetClipRectInTopLevel (hwnd, true);
 					if (!clip.IsEmpty) g.SetClip (clip);
 					g.TranslateTransform (off.X, off.Y);
+					topInfo.NeedsPresent = true;
+					topInfo.PendingDamage = new Rectangle (0, 0, topInfo.Hwnd.width, topInfo.Hwnd.height);
 					return g;
 				}
 			}
@@ -1350,11 +1526,6 @@ namespace System.Windows.Forms {
 		{
 			foreach (QzWindowInfo info in toplevels.Values) {
 				if (info.NeedsPresent && info.NativeWindow != IntPtr.Zero && info.Hwnd != null && info.Hwnd.visible) {
-					IntPtr dummyH;
-					Msg dummyM;
-					if (FindNextPaintInSubtree (info.Hwnd, out dummyH, out dummyM)) {
-						continue;
-					}
 					Rectangle d = info.PendingDamage;
 					info.NeedsPresent = false;
 					info.PendingDamage = Rectangle.Empty;
@@ -1542,6 +1713,7 @@ namespace System.Windows.Forms {
 					case MWF_QZ_EVENT_FOCUS_IN: {
 						if (topHwnd != null && topInfo != null && !topInfo.IsPopup) {
 							Activate (topHandle);
+							SyncGlobalMenuBarForHwnd (topHandle);
 							if (focus_window == IntPtr.Zero || GetTopLevelHwnd (Hwnd.ObjectFromHandle (focus_window)) != topHwnd) {
 								SetFocus (topHandle);
 							}
@@ -1553,6 +1725,17 @@ namespace System.Windows.Forms {
 						if (topHwnd != null && active_window == topHandle) {
 							active_window = IntPtr.Zero;
 							SendMessage (topHandle, Msg.WM_ACTIVATE, (IntPtr) WindowActiveFlags.WA_INACTIVE, IntPtr.Zero);
+						}
+						break;
+					}
+
+					case MWF_QZ_EVENT_MENU_CLICK: {
+						ToolStripItem clicked;
+						if (menu_items_by_id.TryGetValue (ev.code, out clicked) && clicked != null && clicked.Enabled) {
+							try {
+								clicked.PerformClick ();
+							} catch {
+							}
 						}
 						break;
 					}
@@ -1988,7 +2171,8 @@ namespace System.Windows.Forms {
 			in_doevents = true;
 			try {
 				MSG msg = new MSG ();
-				while (PeekMessage (null, ref msg, IntPtr.Zero, 0, 0, (uint) PeekMessageFlags.PM_REMOVE)) {
+				int limit = 256;
+				while (limit-- > 0 && PeekMessage (null, ref msg, IntPtr.Zero, 0, 0, (uint) PeekMessageFlags.PM_REMOVE)) {
 					if (msg.message == Msg.WM_QUIT) {
 						PostQuitMessage (msg.wParam.ToInt32 ());
 						break;

@@ -225,6 +225,11 @@ namespace System.Windows.Forms
 				eh (this, e);
 		}
 
+		internal void RaiseDropDownOpeningForQuartz ()
+		{
+			OnDropDownShow (EventArgs.Empty);
+		}
+
 		protected override void OnFontChanged (EventArgs e)
 		{
 			base.OnFontChanged (e);

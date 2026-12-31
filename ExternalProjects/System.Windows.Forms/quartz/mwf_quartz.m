@@ -326,45 +326,45 @@ static uint32_t window_state_flags(MwfQzWindow *win);
     push_event(&ev);
 }
 
-- (void)drawRect:(NSRect)dirtyRect {
-    (void)dirtyRect;
-    if (!qzWin || qzWin->destroyed || !qzWin->pixels) return;
-    CGContextRef ctx = [NSGraphicsContext currentContext].CGContext;
-    if (!ctx) return;
-
+static CGImageRef create_image_from_buffer(MwfQzWindow *win) {
+    if (!win || win->destroyed || !win->pixels || win->buf_w < 1 || win->buf_h < 1) return NULL;
+    size_t total = (size_t)win->buf_stride * (size_t)win->buf_h;
+    CFDataRef data = CFDataCreate(NULL, win->pixels, (CFIndex)total);
+    if (!data) return NULL;
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+    CFRelease(data);
+    if (!provider) return NULL;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGDataProviderRef provider = CGDataProviderCreateWithData(
-        NULL,
-        qzWin->pixels,
-        (size_t)qzWin->buf_stride * (size_t)qzWin->buf_h,
-        NULL
-    );
     CGImageRef img = CGImageCreate(
-        (size_t)qzWin->buf_w,
-        (size_t)qzWin->buf_h,
+        (size_t)win->buf_w,
+        (size_t)win->buf_h,
         8,
         32,
-        (size_t)qzWin->buf_stride,
+        (size_t)win->buf_stride,
         cs,
-        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst,
+        kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst,
         provider,
         NULL,
         false,
         kCGRenderingIntentDefault
     );
-    if (img) {
-        NSRect b = self.bounds;
-        CGContextSaveGState(ctx);
-        /* ContentView is flipped, so invert Y to draw CGImage upright */
-        CGContextTranslateCTM(ctx, 0.0, b.size.height);
-        CGContextScaleCTM(ctx, 1.0, -1.0);
-        CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
-        CGContextDrawImage(ctx, CGRectMake(0, 0, b.size.width, b.size.height), img);
-        CGContextRestoreGState(ctx);
-        CGImageRelease(img);
-    }
     CGDataProviderRelease(provider);
     CGColorSpaceRelease(cs);
+    return img;
+}
+
+- (BOOL)wantsUpdateLayer {
+    return YES;
+}
+
+- (void)updateLayer {
+    if (!qzWin || qzWin->destroyed || !qzWin->pixels) return;
+    CGImageRef img = create_image_from_buffer(qzWin);
+    if (img) {
+        self.layer.contentsScale = self.window ? self.window.backingScaleFactor : (qzWin->scale_120 / 120.0);
+        self.layer.contentsGravity = kCAGravityResize;
+        self.layer.contents = (__bridge_transfer id)img;
+    }
 }
 
 @end
@@ -513,6 +513,7 @@ void mwf_qz_wakeup(void) {
 
 int mwf_qz_poll_events(int timeout_ms, MwfQzEvent *out_events, int max_events) {
     if (!g_active || !out_events || max_events <= 0) return 0;
+    if (getenv("MWF_QZ_DEBUG")) { static int pc=0; if (pc++ < 5) fprintf(stderr, "[MWF_QZ] poll_events#%d timeout=%d\n", pc, timeout_ms); }
     @autoreleasepool {
         NSDate *limit;
         if (timeout_ms <= 0) {
@@ -637,6 +638,7 @@ MwfQzWindow *mwf_qz_window_create(
         if (g_windows) {
             g_windows[@(hwnd_id)] = [NSValue valueWithPointer:win];
         }
+        if (getenv("MWF_QZ_DEBUG")) fprintf(stderr, "[MWF_QZ] create hwnd=%llu %dx%d popup=%d\n", (unsigned long long)hwnd_id, width, height, is_popup);
     }
     return win;
 }
@@ -674,6 +676,7 @@ void mwf_qz_window_destroy(MwfQzWindow *win) {
 
 void mwf_qz_window_set_visible(MwfQzWindow *win, int visible) {
     if (!win || win->destroyed || !win->nswin) return;
+    if (getenv("MWF_QZ_DEBUG")) fprintf(stderr, "[MWF_QZ] set_visible hwnd=%llu vis=%d\n", (unsigned long long)win->hwnd_id, visible);
     win->visible = visible ? 1 : 0;
     @autoreleasepool {
         if (visible) {
@@ -766,6 +769,7 @@ void mwf_qz_window_get_pos(MwfQzWindow *win, int *out_x, int *out_y) {
 
 void *mwf_qz_window_get_buffer(MwfQzWindow *win, int *out_w, int *out_h, int *out_stride) {
     if (!win || win->destroyed) return NULL;
+    if (getenv("MWF_QZ_DEBUG")) { static int bc=0; if (bc++ < 10) fprintf(stderr, "[MWF_QZ] get_buffer#%d hwnd=%llu\n", bc, (unsigned long long)win->hwnd_id); }
     ensure_buffer(win);
     if (out_w) *out_w = win->buf_w;
     if (out_h) *out_h = win->buf_h;
@@ -775,10 +779,34 @@ void *mwf_qz_window_get_buffer(MwfQzWindow *win, int *out_w, int *out_h, int *ou
 
 void mwf_qz_window_present(MwfQzWindow *win, int x, int y, int w, int h) {
     if (!win || win->destroyed || !win->view) return;
+    if (getenv("MWF_QZ_DEBUG")) {
+        static int pcnt = 0;
+        if (pcnt++ < 15 && win->pixels && win->buf_w > 0 && win->buf_h > 0) {
+            uint32_t *px = (uint32_t *)win->pixels;
+            int bw = win->buf_w, bh = win->buf_h;
+            uint32_t top = px[10 * bw + 10];
+            uint32_t mid = px[(bh / 2) * bw + (bw / 2)];
+            uint32_t bot = px[(bh - 10) * bw + 10];
+            int nz = 0;
+            for (int i = 0; i < bw * bh; i++) if ((px[i] & 0x00FFFFFF) != 0) nz++;
+            fprintf(stderr, "[MWF_QZ] present#%d hwnd=%llu logical=%dx%d buf=%dx%d scale120=%u dmg=(%d,%d,%d,%d) nz=%d top=0x%08x mid=0x%08x bot=0x%08x\n",
+                pcnt, (unsigned long long)win->hwnd_id, win->width, win->height, bw, bh, win->scale_120, x, y, w, h, nz, top, mid, bot);
+        }
+    }
     (void)x; (void)y; (void)w; (void)h;
     @autoreleasepool {
-        [win->view setNeedsDisplay:YES];
-        [win->view displayIfNeeded];
+        if (!win->view.layer) {
+            win->view.wantsLayer = YES;
+        }
+        CGImageRef img = create_image_from_buffer(win);
+        if (img) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            win->view.layer.contentsScale = win->nswin ? win->nswin.backingScaleFactor : 1.0;
+            win->view.layer.contentsGravity = kCAGravityResize;
+            win->view.layer.contents = (__bridge_transfer id)img;
+            [CATransaction commit];
+        }
     }
 }
 
@@ -853,5 +881,182 @@ int mwf_qz_clipboard_get_text(char *out_buf, int max_len) {
         memcpy(out_buf, utf8, (size_t)len);
         out_buf[len] = '\0';
         return len;
+    }
+}
+
+/* ---- Native macOS Global Menu Bar (NSApp.mainMenu) ---- */
+
+static MwfQzMenuOpenCallback g_menu_open_cb = NULL;
+
+@interface MwfQzMenuHandler : NSObject <NSMenuDelegate>
+@end
+
+@implementation MwfQzMenuHandler
+
+- (void)onMenuItemClicked:(id)sender {
+    if (![sender isKindOfClass:[NSMenuItem class]]) return;
+    NSMenuItem *mi = (NSMenuItem *)sender;
+    uint32_t itemId = (uint32_t)mi.tag;
+    MwfQzEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = MWF_QZ_EVENT_MENU_CLICK;
+    ev.code = itemId;
+    ev.time_ms = now_ms();
+    push_event(&ev);
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    if (!g_menu_open_cb || !menu) return;
+    NSNumber *tagObj = [menu.supermenu itemAtIndex:[menu.supermenu indexOfItemWithSubmenu:menu]].representedObject;
+    if (tagObj) {
+        g_menu_open_cb((uint32_t)tagObj.unsignedIntValue);
+    }
+}
+
+@end
+
+static MwfQzMenuHandler *g_menu_handler = nil;
+
+static MwfQzMenuHandler *ensure_menu_handler(void) {
+    if (!g_menu_handler) {
+        g_menu_handler = [[MwfQzMenuHandler alloc] init];
+    }
+    return g_menu_handler;
+}
+
+static NSString *strip_mnemonic(const char *utf8) {
+    if (!utf8) return @"";
+    size_t len = strlen(utf8);
+    char *buf = (char *)malloc(len + 1);
+    if (!buf) return @"";
+    size_t j = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (utf8[i] == '&') {
+            if (i + 1 < len && utf8[i + 1] == '&') {
+                buf[j++] = '&';
+                i++;
+            }
+            continue;
+        }
+        buf[j++] = utf8[i];
+    }
+    buf[j] = '\0';
+    NSString *res = [NSString stringWithUTF8String:buf] ?: @"";
+    free(buf);
+    return res;
+}
+
+void mwf_qz_menu_set_open_callback(MwfQzMenuOpenCallback cb) {
+    g_menu_open_cb = cb;
+}
+
+void mwf_qz_menu_clear(const char *app_name) {
+    if (!g_active) mwf_qz_init();
+    @autoreleasepool {
+        NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
+        NSString *name = (app_name && app_name[0]) ? [NSString stringWithUTF8String:app_name] : @"EmuHawk";
+
+        /* Standard macOS Application menu at index 0 */
+        NSMenuItem *appItem = [[NSMenuItem alloc] initWithTitle:name action:nil keyEquivalent:@""];
+        NSMenu *appMenu = [[NSMenu alloc] initWithTitle:name];
+        [appMenu addItemWithTitle:[NSString stringWithFormat:@"Hide %@", name]
+                           action:@selector(hide:)
+                    keyEquivalent:@"h"];
+        NSMenuItem *hideOthers = [appMenu addItemWithTitle:@"Hide Others"
+                                                    action:@selector(hideOtherApplications:)
+                                             keyEquivalent:@"h"];
+        hideOthers.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
+        [appMenu addItemWithTitle:@"Show All"
+                           action:@selector(unhideAllApplications:)
+                    keyEquivalent:@""];
+        [appMenu addItem:[NSMenuItem separatorItem]];
+        [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", name]
+                           action:@selector(terminate:)
+                    keyEquivalent:@"q"];
+        appItem.submenu = appMenu;
+        [mainMenu addItem:appItem];
+
+        [NSApp setMainMenu:mainMenu];
+    }
+}
+
+void *mwf_qz_menu_add_top(const char *title, uint32_t item_id) {
+    if (!g_active) return NULL;
+    @autoreleasepool {
+        NSMenu *mainMenu = [NSApp mainMenu];
+        if (!mainMenu) {
+            mwf_qz_menu_clear("EmuHawk");
+            mainMenu = [NSApp mainMenu];
+        }
+        NSString *t = strip_mnemonic(title);
+        NSMenuItem *topItem = [[NSMenuItem alloc] initWithTitle:t action:nil keyEquivalent:@""];
+        topItem.tag = (NSInteger)item_id;
+        topItem.representedObject = @(item_id);
+
+        NSMenu *sub = [[NSMenu alloc] initWithTitle:t];
+        sub.autoenablesItems = NO;
+        sub.delegate = ensure_menu_handler();
+        topItem.submenu = sub;
+        [mainMenu addItem:topItem];
+        return (__bridge void *)sub;
+    }
+}
+
+void *mwf_qz_menu_add_item(
+    void *parent_menu,
+    const char *title,
+    const char *key_equiv,
+    uint32_t key_mods,
+    uint32_t item_id,
+    int enabled,
+    int checked,
+    int is_separator,
+    int has_submenu)
+{
+    if (!parent_menu) return NULL;
+    @autoreleasepool {
+        NSMenu *parent = (__bridge NSMenu *)parent_menu;
+        if (is_separator) {
+            [parent addItem:[NSMenuItem separatorItem]];
+            return NULL;
+        }
+        NSString *t = strip_mnemonic(title);
+        NSString *ke = (key_equiv && key_equiv[0]) ? [NSString stringWithUTF8String:key_equiv] : @"";
+        NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:t
+                                                    action:has_submenu ? nil : @selector(onMenuItemClicked:)
+                                             keyEquivalent:ke ?: @""];
+        if (!has_submenu) {
+            mi.target = ensure_menu_handler();
+        }
+        if (ke.length > 0) {
+            NSEventModifierFlags mask = 0;
+            if (key_mods & MWF_QZ_MOD_SHIFT) mask |= NSEventModifierFlagShift;
+            if (key_mods & MWF_QZ_MOD_CTRL)  mask |= NSEventModifierFlagControl;
+            if (key_mods & MWF_QZ_MOD_ALT)   mask |= NSEventModifierFlagOption;
+            if (key_mods & MWF_QZ_MOD_SUPER) mask |= NSEventModifierFlagCommand;
+            mi.keyEquivalentModifierMask = mask;
+        }
+        mi.tag = (NSInteger)item_id;
+        mi.representedObject = @(item_id);
+        mi.enabled = enabled ? YES : NO;
+        mi.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+
+        NSMenu *childSub = nil;
+        if (has_submenu) {
+            childSub = [[NSMenu alloc] initWithTitle:t];
+            childSub.autoenablesItems = NO;
+            childSub.delegate = ensure_menu_handler();
+            mi.submenu = childSub;
+        }
+        [parent addItem:mi];
+        return (__bridge void *)childSub;
+    }
+}
+
+void mwf_qz_menu_clear_children(void *submenu) {
+    if (!submenu) return;
+    @autoreleasepool {
+        NSMenu *m = (__bridge NSMenu *)submenu;
+        [m removeAllItems];
     }
 }

@@ -21,6 +21,7 @@ typedef enum {
     MWF_QZ_EVENT_FOCUS_OUT = 10,
     MWF_QZ_EVENT_POPUP_DONE = 11,
     MWF_QZ_EVENT_SCALE = 12,
+    MWF_QZ_EVENT_MENU_CLICK = 13,
 } MwfQzEventType;
 
 enum {
@@ -99,6 +100,23 @@ void mwf_qz_set_pointer_hidden(int hidden);
 /* Clipboard */
 void mwf_qz_clipboard_set_text(const char *utf8);
 int mwf_qz_clipboard_get_text(char *out_buf, int max_len);
+
+/* Global macOS menu bar (NSApp.mainMenu) */
+typedef void (*MwfQzMenuOpenCallback)(uint32_t item_id);
+void mwf_qz_menu_set_open_callback(MwfQzMenuOpenCallback cb);
+void mwf_qz_menu_clear(const char *app_name);
+void *mwf_qz_menu_add_top(const char *title, uint32_t item_id);
+void *mwf_qz_menu_add_item(
+    void *parent_menu,
+    const char *title,
+    const char *key_equiv,
+    uint32_t key_mods,
+    uint32_t item_id,
+    int enabled,
+    int checked,
+    int is_separator,
+    int has_submenu);
+void mwf_qz_menu_clear_children(void *submenu);
 
 #ifdef __cplusplus
 }

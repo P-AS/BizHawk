@@ -43,6 +43,7 @@ else
 	NATIVE_DEST="$BIZROOT/Assets/dll"
 fi
 mkdir -p "$NATIVE_DEST"
+rm -f "$NATIVE_DEST/$NATIVE_NAME"
 install -m 755 "$NATIVE_LIB" "$NATIVE_DEST/$NATIVE_NAME"
 
 GAC_DEST="$BIZROOT/Dist/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
@@ -50,6 +51,7 @@ mkdir -p "$GAC_DEST"
 install -m 644 build/System.Windows.Forms.dll "$GAC_DEST/System.Windows.Forms.dll"
 
 if [ -d "$BIZROOT/output/dll" ]; then
+	rm -f "$BIZROOT/output/dll/$NATIVE_NAME"
 	install -m 755 "$NATIVE_LIB" "$BIZROOT/output/dll/$NATIVE_NAME"
 	OUT_GAC="$BIZROOT/output/gac/lib/mono/gac/System.Windows.Forms/4.0.0.0__b77a5c561934e089"
 	mkdir -p "$OUT_GAC"
