@@ -4839,7 +4839,7 @@ namespace BizHawk.Client.EmuHawk
 			}
 
 			// Cursor.Clip is a no-op on Linux, so we need this too
-			if (OSTailoredCode.IsUnixHost)
+			if (OSTailoredCode.IsUnixHost && OSTailoredCode.CurrentOS is not OSTailoredCode.DistinctOS.macOS)
 			{
 				if (WaylandImports.IsWaylandActive)
 				{

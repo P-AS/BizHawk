@@ -35,7 +35,17 @@ namespace BizHawk.Common
 			// on Windows, SetDllDirectoryW is used to adjust .dll searches
 			// on Linux, LD_LIBRARY_PATH is set to adjust .so searches
 			// on macOS, DYLD_LIBRARY_PATH is set to adjust .dylib searches
-			if (dllName.IndexOfAny([ '/', '\\', '.' ]) < 0) dllName = PlatformFileName(dllName);
+			if (dllName.IndexOfAny([ '/', '\\', '.' ]) < 0)
+			{
+				dllName = PlatformFileName(dllName);
+			}
+			else if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS)
+			{
+				if (dllName.EndsWith(".dll.so", StringComparison.Ordinal))
+					dllName = string.Concat(dllName.AsSpan(0, dllName.Length - 7), ".dylib");
+				else if (dllName.EndsWith(".so", StringComparison.Ordinal))
+					dllName = string.Concat(dllName.AsSpan(0, dllName.Length - 3), ".dylib");
+			}
 			_p = OSTailoredCode.LinkedLibManager.LoadOrThrow(dllName);
 			HasLimitedLifetime = hasLimitedLifetime;
 			if (!hasLimitedLifetime) GC.SuppressFinalize(this);
