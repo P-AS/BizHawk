@@ -410,7 +410,7 @@ static uint32_t window_state_flags(MwfQzWindow *win) {
 }
 
 - (BOOL)canBecomeKeyWindow {
-    return YES;
+    return !qzWin || !qzWin->is_popup;
 }
 
 - (BOOL)canBecomeMainWindow {
@@ -715,13 +715,15 @@ void mwf_qz_window_set_visible(MwfQzWindow *win, int visible) {
     win->visible = visible ? 1 : 0;
     @autoreleasepool {
         if (visible) {
-            if (win->is_popup && win->parent && win->parent->nswin) {
-                [win->parent->nswin addChildWindow:win->nswin ordered:NSWindowAbove];
+            if (win->is_popup) {
+                if (win->parent && win->parent->nswin) {
+                    [win->parent->nswin addChildWindow:win->nswin ordered:NSWindowAbove];
+                }
                 [win->nswin orderFrontRegardless];
             } else {
                 [win->nswin makeKeyAndOrderFront:nil];
+                [win->nswin makeFirstResponder:win->view];
             }
-            [win->nswin makeFirstResponder:win->view];
         } else {
             if (win->parent && win->parent->nswin) {
                 [win->parent->nswin removeChildWindow:win->nswin];

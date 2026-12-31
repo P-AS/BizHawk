@@ -344,12 +344,12 @@ namespace System.Windows.Forms {
 		#region Coordinate & Hierarchy Helpers
 		private static bool StyleSet (int style, WindowStyles bit)
 		{
-			return (style & (int) bit) != 0;
+			return (style & (int) bit) == (int) bit;
 		}
 
 		private static bool ExStyleSet (int exStyle, WindowExStyles bit)
 		{
-			return (exStyle & (int) bit) != 0;
+			return (exStyle & (int) bit) == (int) bit;
 		}
 
 		private Hwnd GetTopLevelHwnd (Hwnd hwnd)
