@@ -2257,12 +2257,37 @@ namespace BizHawk.Client.EmuHawk
 			AddOnScreenMessage(message);
 		}
 
+		private long _lastMacUnthrottledPresentTimestamp;
+
 		/*internal*/public void Render()
 		{
 			if (Config.DispSpeedupFeatures == 0)
 			{
 				DisplayManager.DiscardApiHawkSurfaces();
 				return;
+			}
+
+			if (OSTailoredCode.CurrentOS is OSTailoredCode.DistinctOS.macOS
+				&& !EmulatorPaused
+				&& !_runloopFrameAdvance
+				&& (Config.Unthrottled
+					|| IsTurboing
+					|| IsFastForwarding
+					|| IsRewinding
+					|| Config.SpeedPercent > 100
+					|| (!Config.ClockThrottle && !Config.SoundThrottle && !Config.VSyncThrottle && !Config.VSync)))
+			{
+				// macOS WindowServer/Metal-backed OpenGL enforces display-rate presentation synchronization
+				// on [NSOpenGLContext flushBuffer] even when swap interval is 0 (e.g. 120Hz on ProMotion
+				// or 60Hz on standard displays). Pace screen presentation to ~60Hz while running unthrottled
+				// or fast-forwarding so flushBuffer does not cap emulation speed to the display refresh rate.
+				var now = Stopwatch.GetTimestamp();
+				if (_throttle.skipNextFrame || (now - _lastMacUnthrottledPresentTimestamp) < Stopwatch.Frequency / 60)
+				{
+					DisplayManager.DiscardApiHawkSurfaces();
+					return;
+				}
+				_lastMacUnthrottledPresentTimestamp = now;
 			}
 
 			var video = _currentVideoProvider;

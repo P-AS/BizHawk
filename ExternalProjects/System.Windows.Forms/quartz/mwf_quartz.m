@@ -1363,6 +1363,7 @@ struct MwfQzGLContext {
     uint64_t control_id;
     NSOpenGLContext *gl_ctx;
     MwfQzGLView *gl_view;
+    int vsync_interval;
     int active;
 };
 
@@ -1389,6 +1390,8 @@ static void attach_gl_view_if_needed(MwfQzGLContext *ctx, uint64_t toplevel_id, 
             [ctx->gl_view removeFromSuperview];
             [top->view addSubview:ctx->gl_view];
             [ctx->gl_ctx setView:ctx->gl_view];
+            GLint v = ctx->vsync_interval ? 1 : 0;
+            [ctx->gl_ctx setValues:&v forParameter:NSOpenGLContextParameterSwapInterval];
         }
         [ctx->gl_ctx update];
     }
@@ -1595,7 +1598,8 @@ int mwf_qz_gl_is_current(MwfQzGLContext *ctx) {
 
 void mwf_qz_gl_set_vsync(MwfQzGLContext *ctx, int interval) {
     if (!ctx || !ctx->gl_ctx) return;
-    GLint v = interval ? 1 : 0;
+    ctx->vsync_interval = interval ? 1 : 0;
+    GLint v = ctx->vsync_interval;
     [ctx->gl_ctx setValues:&v forParameter:NSOpenGLContextParameterSwapInterval];
 }
 
