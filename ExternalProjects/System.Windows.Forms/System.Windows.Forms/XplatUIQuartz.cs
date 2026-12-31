@@ -766,7 +766,7 @@ namespace System.Windows.Forms {
 
 				ToolStripDropDownItem ddi = item as ToolStripDropDownItem;
 				ToolStripMenuItem mi = item as ToolStripMenuItem;
-				bool hasSub = ddi != null && (ddi.HasDropDownItems || ddi.DropDownItems.Count > 0);
+				bool hasSub = ddi != null && (ddi.HasDropDownItems || ddi.DropDownItems.Count > 0 || ddi.HasDropDownListenersForQuartz);
 				string keyEquiv = String.Empty;
 				uint keyMods = 0;
 				if (!hasSub && mi != null && mi.ShortcutKeys != Keys.None) {

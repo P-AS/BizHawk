@@ -939,6 +939,24 @@ static MwfQzMenuOpenCallback g_menu_open_cb = NULL;
 
 @implementation MwfQzMenuHandler
 
+- (void)onQuitClicked:(id)sender {
+    (void)sender;
+    NSWindow *w = [NSApp mainWindow] ?: [NSApp keyWindow];
+    if (w && [w isKindOfClass:[MwfQzNSWindow class]]) {
+        MwfQzNSWindow *qw = (MwfQzNSWindow *)w;
+        if (qw->qzWin && !qw->qzWin->destroyed) {
+            MwfQzEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = MWF_QZ_EVENT_CLOSE;
+            ev.hwnd_id = qw->qzWin->hwnd_id;
+            ev.time_ms = now_ms();
+            push_event(&ev);
+            return;
+        }
+    }
+    [NSApp terminate:nil];
+}
+
 - (void)onMenuItemClicked:(id)sender {
     if (![sender isKindOfClass:[NSMenuItem class]]) return;
     NSMenuItem *mi = (NSMenuItem *)sender;
@@ -1016,9 +1034,10 @@ void mwf_qz_menu_clear(const char *app_name) {
                            action:@selector(unhideAllApplications:)
                     keyEquivalent:@""];
         [appMenu addItem:[NSMenuItem separatorItem]];
-        [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", name]
-                           action:@selector(terminate:)
-                    keyEquivalent:@"q"];
+        NSMenuItem *quitItem = [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", name]
+                                                  action:@selector(onQuitClicked:)
+                                           keyEquivalent:@"q"];
+        quitItem.target = ensure_menu_handler();
         appItem.submenu = appMenu;
         [mainMenu addItem:appItem];
 
